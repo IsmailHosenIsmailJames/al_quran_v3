@@ -54,6 +54,8 @@ class AudioPlayerManager {
     ),
   );
   static CancelToken? _downloadCancelToken;
+  static String? lastDownloadError;
+  static bool lastDownloadCancelled = false;
 
   static StreamSubscription? positionStream;
   static StreamSubscription? errorStream;
@@ -424,11 +426,14 @@ class AudioPlayerManager {
     audioDownloadCubit.updateDownloadingSurahNumber(surahInfoModel.id);
     audioDownloadCubit.updateProgress(0.0);
     _downloadCancelToken = CancelToken();
+    lastDownloadError = null;
+    lastDownloadCancelled = false;
 
     try {
       await _ensureApplicationDataPath();
       for (int i = 1; i <= surahInfoModel.versesCount; i++) {
         if (_downloadCancelToken?.isCancelled == true) {
+          lastDownloadCancelled = true;
           return false;
         }
         final String? expectedPath = getExpectedAudioFileLocation(
@@ -437,7 +442,8 @@ class AudioPlayerManager {
           reciterInfoModel: reciterInfoModel,
         );
         if (expectedPath == null) {
-          Fluttertoast.showToast(msg: "Storage directory unavailable.");
+          lastDownloadError = "Storage directory unavailable.";
+          Fluttertoast.showToast(msg: lastDownloadError!);
           return false;
         }
 
@@ -482,12 +488,13 @@ class AudioPlayerManager {
               } catch (_) {}
             }
             if (e.type == DioExceptionType.cancel) {
+              lastDownloadCancelled = true;
               return false;
             }
             log("Error downloading ayah $i: $e", name: "AudioDownload");
-            Fluttertoast.showToast(
-              msg: "Download failed. Please check your internet connection.",
-            );
+            lastDownloadError =
+                "Download failed. Please check your internet connection.";
+            Fluttertoast.showToast(msg: lastDownloadError!);
             return false;
           } catch (e) {
             if (await tempFile.exists()) {
@@ -499,7 +506,8 @@ class AudioPlayerManager {
               "Unexpected error downloading ayah $i: $e",
               name: "AudioDownload",
             );
-            Fluttertoast.showToast(msg: "Download failed: $e");
+            lastDownloadError = "Download failed: $e";
+            Fluttertoast.showToast(msg: lastDownloadError!);
             return false;
           }
         }

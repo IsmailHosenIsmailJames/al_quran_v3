@@ -475,11 +475,23 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     final reciter = context.read<ReciterCubit>().state;
     log("Downloading Audio Files for Surah ${surah.id}", name: "Audio");
 
-    await AudioPlayerManager.downloadSurah(
+    final success = await AudioPlayerManager.downloadSurah(
       surahInfoModel: surah,
       reciterInfoModel: reciter,
       audioDownloadCubit: audioDownloadCubit,
     );
+
+    if (!success &&
+        !AudioPlayerManager.lastDownloadCancelled &&
+        context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AudioPlayerManager.lastDownloadError ?? l10n.downloadFailed,
+          ),
+        ),
+      );
+    }
 
     await _refreshSingleSurahCount(reciter, surah);
   }

@@ -49,58 +49,58 @@ class DownloadProgressDialog extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 460),
           child: Container(
             padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.grey.shade200,
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
-                blurRadius: 28,
-                spreadRadius: 0,
-                offset: const Offset(0, 8),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.grey.shade200,
+                width: 1,
               ),
-            ],
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
+                  blurRadius: 28,
+                  spreadRadius: 0,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: BlocBuilder<DownloadCubit, DownloadState>(
+              builder: (context, state) {
+                if (state.status == DownloadStatus.downloading) {
+                  return _buildDownloadingContent(
+                    context,
+                    themeState,
+                    appLocalizations,
+                    state,
+                    isDark,
+                  );
+                } else if (state.status == DownloadStatus.success) {
+                  return _buildSuccessContent(
+                    context,
+                    themeState,
+                    appLocalizations,
+                    isDark,
+                  );
+                } else if (state.status == DownloadStatus.failure) {
+                  return _buildFailureContent(
+                    context,
+                    themeState,
+                    appLocalizations,
+                    state,
+                    isDark,
+                  );
+                }
+                return _buildInitialLoader(
+                  themeState,
+                  appLocalizations,
+                  isDark,
+                );
+              },
+            ),
           ),
-          child: BlocBuilder<DownloadCubit, DownloadState>(
-            builder: (context, state) {
-              if (state.status == DownloadStatus.downloading) {
-                return _buildDownloadingContent(
-                  context,
-                  themeState,
-                  appLocalizations,
-                  state,
-                  isDark,
-                );
-              } else if (state.status == DownloadStatus.success) {
-                return _buildSuccessContent(
-                  context,
-                  themeState,
-                  appLocalizations,
-                  isDark,
-                );
-              } else if (state.status == DownloadStatus.failure) {
-                return _buildFailureContent(
-                  context,
-                  themeState,
-                  appLocalizations,
-                  state,
-                  isDark,
-                );
-              }
-              return _buildInitialLoader(
-                themeState,
-                appLocalizations,
-                isDark,
-              );
-            },
-          ),
-        ),
         ),
       ),
     );

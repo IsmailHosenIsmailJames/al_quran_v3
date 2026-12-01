@@ -72,12 +72,18 @@ class QuranViewCubit extends Cubit<QuranViewState> {
           playbackSpeed: Hive.box(
             "user",
           ).get("playback_speed", defaultValue: 1.0),
-          useTajweedOnUthmani: Hive.box(
-            "user",
-          ).get("use_tajweed_on_uthmani", defaultValue: false),
-          useTajweedOnIndopak: Hive.box(
-            "user",
-          ).get("use_tajweed_on_indopak", defaultValue: false),
+          useTajweedOnUthmani: Hive.box("user").get(
+            "use_tajweed_on_uthmani",
+            defaultValue: Hive.box(
+              "user",
+            ).get("useTajweedOnUthmani", defaultValue: false),
+          ),
+          useTajweedOnIndopak: Hive.box("user").get(
+            "use_tajweed_on_indopak",
+            defaultValue: Hive.box(
+              "user",
+            ).get("useTajweedOnIndopak", defaultValue: false),
+          ),
         ),
       ) {
     if (Hive.box("user").get("selected_quran_script_type") == "tajweed") {
@@ -113,12 +119,12 @@ class QuranViewCubit extends Cubit<QuranViewState> {
   }
 
   void changeUseTajweedOnUthmani(bool useTajweed) {
-    Hive.box("user").put("useTajweedOnUthmani", useTajweed);
+    Hive.box("user").put("use_tajweed_on_uthmani", useTajweed);
     emit(state.copyWith(useTajweedOnUthmani: useTajweed));
   }
 
   void changeUseTajweedOnIndopak(bool useTajweed) {
-    Hive.box("user").put("useTajweedOnIndopak", useTajweed);
+    Hive.box("user").put("use_tajweed_on_indopak", useTajweed);
     emit(state.copyWith(useTajweedOnIndopak: useTajweed));
   }
 

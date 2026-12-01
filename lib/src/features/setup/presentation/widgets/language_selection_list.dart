@@ -340,8 +340,7 @@ class _LanguageSelectionListState extends State<LanguageSelectionList> {
                                           if (hasFootnote)
                                             _buildFeatureBadge(
                                               context,
-                                              icon:
-                                                  FluentIcons.note_20_regular,
+                                              icon: FluentIcons.note_20_regular,
                                               label: appLocalizations.footnote,
                                               themeColor: themeState.primary,
                                               isDark: isDark,

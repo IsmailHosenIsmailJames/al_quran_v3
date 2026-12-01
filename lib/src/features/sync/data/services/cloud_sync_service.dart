@@ -14,7 +14,8 @@ import "package:injectable/injectable.dart";
 
 @lazySingleton
 class CloudSyncService {
-  final FirebaseDatabase _database = FirebaseDatabase.instance;
+  FirebaseDatabase? get _database =>
+      Firebase.apps.isNotEmpty ? FirebaseDatabase.instance : null;
   final StreamController<void> _syncCompletedController =
       StreamController<void>.broadcast();
   Timer? _debounceTimer;
@@ -23,8 +24,8 @@ class CloudSyncService {
 
   CloudSyncService() {
     try {
-      _database.setPersistenceEnabled(true);
-      _database.setPersistenceCacheSizeBytes(10000000); // 10 MB cache
+      _database?.setPersistenceEnabled(true);
+      _database?.setPersistenceCacheSizeBytes(10000000); // 10 MB cache
     } catch (_) {}
   }
 
@@ -45,9 +46,11 @@ class CloudSyncService {
   /// Full bi-directional sync between local Hive and Firebase Realtime Database
   Future<void> syncAll(String uid) async {
     if (uid.isEmpty) return;
+    final db = _database;
+    if (db == null) return;
     try {
       debugPrint("Starting Realtime DB Cloud Sync for user: $uid");
-      final userRef = _database.ref("users/$uid");
+      final userRef = db.ref("users/$uid");
 
       await _syncNoteCollections(userRef);
       await _syncPinnedCollections(userRef);

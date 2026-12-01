@@ -2,6 +2,7 @@ import "dart:async";
 import "package:al_quran_v3/src/features/auth/data/datasources/firebase_auth_datasource.dart";
 import "package:al_quran_v3/src/features/auth/presentation/cubit/auth_state.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
+import "package:google_sign_in/google_sign_in.dart";
 import "package:injectable/injectable.dart";
 
 @lazySingleton
@@ -37,8 +38,19 @@ class AuthCubit extends Cubit<AuthState> {
     try {
       final user = await _authDataSource.signInWithGoogle();
       emit(Authenticated(user));
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        final current = _authDataSource.currentUser;
+        if (current != null) {
+          emit(Authenticated(current));
+        } else {
+          emit(const Unauthenticated());
+        }
+      } else {
+        emit(AuthError(_cleanErrorMessage(e)));
+      }
     } catch (e) {
-      emit(AuthError(e.toString().replaceAll("Exception: ", "")));
+      emit(AuthError(_cleanErrorMessage(e)));
     }
   }
 

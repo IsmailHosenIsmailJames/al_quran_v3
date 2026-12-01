@@ -3,9 +3,11 @@ import "package:al_quran_v3/src/features/auth/domain/entities/user_entity.dart";
 import "package:al_quran_v3/src/features/auth/presentation/cubit/auth_cubit.dart";
 import "package:al_quran_v3/src/features/auth/presentation/cubit/auth_state.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:google_sign_in/google_sign_in.dart";
 
 class FakeFirebaseAuthDataSource implements FirebaseAuthDataSource {
   UserEntity? _user;
+  bool cancelGoogleSignIn = false;
   final _controller = const Stream<UserEntity?>.empty();
 
   @override
@@ -16,6 +18,12 @@ class FakeFirebaseAuthDataSource implements FirebaseAuthDataSource {
 
   @override
   Future<UserEntity> signInWithGoogle() async {
+    if (cancelGoogleSignIn) {
+      throw const GoogleSignInException(
+        code: GoogleSignInExceptionCode.canceled,
+        description: "User canceled",
+      );
+    }
     _user = const UserEntity(
       uid: "google_123",
       email: "google@test.com",
@@ -96,6 +104,15 @@ void main() {
       final authState = cubit.state as Authenticated;
       expect(authState.user.email, "google@test.com");
     });
+
+    test(
+      "signInWithGoogle cancellation returns to Unauthenticated without AuthError",
+      () async {
+        fakeDataSource.cancelGoogleSignIn = true;
+        await cubit.signInWithGoogle();
+        expect(cubit.state, isA<Unauthenticated>());
+      },
+    );
 
     test(
       "signInWithEmail with valid credentials emits Authenticated",

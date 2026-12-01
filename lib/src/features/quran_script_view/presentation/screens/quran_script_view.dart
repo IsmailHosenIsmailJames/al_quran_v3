@@ -12,6 +12,7 @@ import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ay
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_to_highlight.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/navigation_info_model.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/surah_header_info.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/screens/quran_script_settings.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/navigation/next_and_previous_navigation.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
@@ -45,6 +46,8 @@ import "package:al_quran_v3/src/features/audio/presentation/widgets/audio_contro
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_state.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/auto_scroll/auto_scroll_floating_hud.dart";
+
+enum _ReaderViewMode { ayahByAyah, readingMode, mushaf }
 
 class QuranScriptView extends StatefulWidget {
   final String startKey;
@@ -697,7 +700,10 @@ class _QuranScriptViewState extends State<QuranScriptView> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => const QuranScriptSettings(asPage: true),
+            builder: (context) => QuranScriptSettings(
+              asPage: true,
+              currentPage: _getCurrentMushafPage(context),
+            ),
           ),
         );
       },
@@ -1523,22 +1529,45 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     );
   }
 
-  BlocBuilder<AyahByAyahInScrollInfoCubit, AyahByAyahInScrollInfoState>
-  getChangesViewButton(ThemeState themeState) {
+  int _getCurrentMushafPage(BuildContext context) {
+    final dropdownKey = context
+        .read<AyahByAyahInScrollInfoCubit>()
+        .state
+        .dropdownAyahKey;
+    String? candidateKey = _lastTopAyahKey;
+    if (candidateKey == null) {
+      if (dropdownKey is String && dropdownKey.isNotEmpty) {
+        candidateKey = dropdownKey;
+      } else if (dropdownKey is List<String> && dropdownKey.isNotEmpty) {
+        candidateKey = dropdownKey.first;
+      }
+    }
+    candidateKey ??= widget.toScrollKey ?? widget.startKey;
+    return getPageNumber(candidateKey) ?? 1;
+  }
+
+  void _openInMushaf(BuildContext context) {
+    final page = _getCurrentMushafPage(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => KfgqpcV4LayoutScreen(initialPage: page),
+      ),
+    );
+  }
+
+  Widget getChangesViewButton(ThemeState themeState) {
     return BlocBuilder<
       AyahByAyahInScrollInfoCubit,
       AyahByAyahInScrollInfoState
     >(
       builder: (context, state) {
-        return IconButton(
-          padding: EdgeInsets.zero,
+        final l10n = AppLocalizations.of(context);
+        return PopupMenuButton<_ReaderViewMode>(
           style: IconButton.styleFrom(
             padding: EdgeInsets.zero,
             backgroundColor: themeState.primaryShade100,
           ),
-          onPressed: () {
-            context.read<AyahByAyahInScrollInfoCubit>().toggleView();
-          },
           tooltip: state.isAyahByAyah ? "Ayah by Ayah" : "Reading Mode",
           icon: Icon(
             state.isAyahByAyah
@@ -1547,6 +1576,106 @@ class _QuranScriptViewState extends State<QuranScriptView> {
             size: 20,
             color: themeState.primary,
           ),
+          onSelected: (mode) {
+            final cubit = context.read<AyahByAyahInScrollInfoCubit>();
+            switch (mode) {
+              case _ReaderViewMode.ayahByAyah:
+                if (!state.isAyahByAyah) {
+                  cubit.setData(isAyahByAyah: true);
+                }
+                break;
+              case _ReaderViewMode.readingMode:
+                if (state.isAyahByAyah) {
+                  cubit.setData(isAyahByAyah: false);
+                }
+                break;
+              case _ReaderViewMode.mushaf:
+                _openInMushaf(context);
+                break;
+            }
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem<_ReaderViewMode>(
+              value: _ReaderViewMode.ayahByAyah,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.view_headline_rounded,
+                    size: 18,
+                    color: state.isAyahByAyah ? themeState.primary : null,
+                  ),
+                  const Gap(10),
+                  Expanded(
+                    child: Text(
+                      "Ayah by Ayah",
+                      style: TextStyle(
+                        fontWeight: state.isAyahByAyah
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: state.isAyahByAyah ? themeState.primary : null,
+                      ),
+                    ),
+                  ),
+                  if (state.isAyahByAyah)
+                    Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: themeState.primary,
+                    ),
+                ],
+              ),
+            ),
+            PopupMenuItem<_ReaderViewMode>(
+              value: _ReaderViewMode.readingMode,
+              child: Row(
+                children: [
+                  Icon(
+                    FluentIcons.book_24_regular,
+                    size: 18,
+                    color: !state.isAyahByAyah ? themeState.primary : null,
+                  ),
+                  const Gap(10),
+                  Expanded(
+                    child: Text(
+                      "Reading Mode",
+                      style: TextStyle(
+                        fontWeight: !state.isAyahByAyah
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: !state.isAyahByAyah ? themeState.primary : null,
+                      ),
+                    ),
+                  ),
+                  if (!state.isAyahByAyah)
+                    Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: themeState.primary,
+                    ),
+                ],
+              ),
+            ),
+            PopupMenuItem<_ReaderViewMode>(
+              value: _ReaderViewMode.mushaf,
+              child: Row(
+                children: [
+                  Icon(
+                    FluentIcons.book_open_24_filled,
+                    size: 18,
+                    color: themeState.primary,
+                  ),
+                  const Gap(10),
+                  Expanded(
+                    child: Text(
+                      "${l10n.mushaf} (15-Line)",
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Icon(Icons.open_in_new_rounded, size: 15),
+                ],
+              ),
+            ),
+          ],
         );
       },
     );
@@ -1563,7 +1692,10 @@ class _QuranScriptViewState extends State<QuranScriptView> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => const QuranScriptSettings(asPage: true),
+            builder: (context) => QuranScriptSettings(
+              asPage: true,
+              currentPage: _getCurrentMushafPage(context),
+            ),
           ),
         );
       },

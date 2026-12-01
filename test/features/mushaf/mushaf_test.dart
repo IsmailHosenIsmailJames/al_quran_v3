@@ -1,6 +1,7 @@
 import "package:al_quran_v3/src/features/mushaf/domain/repositories/i_mushaf_repository.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:flutter_test/flutter_test.dart";
 
 class FakeMushafRepository implements IMushafRepository {
@@ -76,6 +77,25 @@ void main() {
 
       await deleteUseCase();
       expect(await checkDownloadedUseCase(), isFalse);
+    });
+
+    test("MushafCubit opens at explicit initialPage when provided", () async {
+      fakeRepo.downloaded = true;
+      fakeRepo.lastPage = 10;
+
+      final cubit = MushafCubit(
+        checkDownloadedUseCase: checkDownloadedUseCase,
+        downloadUseCase: downloadUseCase,
+        deleteUseCase: deleteUseCase,
+        getLastPageUseCase: getLastPageUseCase,
+        saveLastPageUseCase: saveLastPageUseCase,
+        getBasePathUseCase: GetMushafBasePathUseCase(fakeRepo),
+      );
+
+      await cubit.checkStatus(initialPage: 42);
+      expect(cubit.state.dataReady, isTrue);
+      expect(cubit.state.currentPage, equals(42));
+      await cubit.close();
     });
   });
 

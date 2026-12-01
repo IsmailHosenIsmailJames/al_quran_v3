@@ -134,6 +134,30 @@ void main() {
         await cubit.close();
       },
     );
+
+    test(
+      "migrates legacy Ibrahim Akhdar 64kbps reciter link to working 32kbps link",
+      () async {
+        final ibrahim = availableRecitations.firstWhere(
+          (r) => r.name == "Ibrahim Akhdar",
+        );
+        expect(
+          ibrahim.normalizedLink,
+          equals("https://everyayah.com/data/Ibrahim_Akhdar_32kbps"),
+        );
+
+        final cubit = ReciterCubit();
+        final legacyModel = ibrahim.copyWith(
+          link: "https://everyayah.com/data/Ibrahim_Akhdar_64kbps",
+        );
+        await cubit.changeReciter(legacyModel);
+        expect(
+          cubit.state.normalizedLink,
+          equals("https://everyayah.com/data/Ibrahim_Akhdar_32kbps"),
+        );
+        await cubit.close();
+      },
+    );
   });
 
   group("findActiveWordKeyForSegments", () {

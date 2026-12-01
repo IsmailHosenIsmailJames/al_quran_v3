@@ -19,13 +19,20 @@ class ReciterCubit extends Cubit<ReciterInfoModel> {
 
   static ReciterInfoModel _normalize(ReciterInfoModel model) {
     final normalizedLink = model.normalizedLink;
-    // Match against bundled recitations metadata if segmentsUrl was added later
-    final catalogMatch = availableRecitations
+    // Match against bundled recitations metadata if segmentsUrl or link changed
+    var catalogMatch = availableRecitations
         .cast<ReciterInfoModel?>()
         .firstWhere(
           (r) => r != null && r.normalizedLink == normalizedLink,
           orElse: () => null,
         );
+    catalogMatch ??= availableRecitations.cast<ReciterInfoModel?>().firstWhere(
+      (r) =>
+          r != null &&
+          r.name == model.name &&
+          (r.style ?? "Murattal") == (model.style ?? "Murattal"),
+      orElse: () => null,
+    );
     final merged = catalogMatch != null
         ? model.copyWith(
             link: catalogMatch.link,

@@ -13,6 +13,8 @@ class MushafCubit extends Cubit<MushafState> {
   final SaveMushafLastPageUseCase saveLastPageUseCase;
   final GetMushafBasePathUseCase getBasePathUseCase;
 
+  int? _pendingInitialPage;
+
   MushafCubit({
     required this.checkDownloadedUseCase,
     required this.downloadUseCase,
@@ -24,16 +26,23 @@ class MushafCubit extends Cubit<MushafState> {
     checkStatus();
   }
 
-  Future<void> checkStatus() async {
+  Future<void> checkStatus({int? initialPage}) async {
+    if (initialPage != null) {
+      _pendingInitialPage = initialPage.clamp(1, MushafPageHelper.totalPages);
+    }
     emit(state.copyWith(isChecking: true, hasError: false, errorMessage: ""));
     try {
       final isDownloaded = await checkDownloadedUseCase();
       final basePath = await getBasePathUseCase();
       int lastPage = 1;
       if (isDownloaded) {
-        lastPage = await getLastPageUseCase();
-        if (lastPage < 1 || lastPage > MushafPageHelper.totalPages) {
-          lastPage = 1;
+        if (_pendingInitialPage != null) {
+          lastPage = _pendingInitialPage!;
+        } else {
+          lastPage = await getLastPageUseCase();
+          if (lastPage < 1 || lastPage > MushafPageHelper.totalPages) {
+            lastPage = 1;
+          }
         }
       }
       emit(
@@ -84,7 +93,7 @@ class MushafCubit extends Cubit<MushafState> {
       );
 
       final basePath = await getBasePathUseCase();
-      final lastPage = await getLastPageUseCase();
+      final lastPage = _pendingInitialPage ?? await getLastPageUseCase();
       final safePage = lastPage.clamp(1, MushafPageHelper.totalPages);
 
       emit(

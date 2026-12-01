@@ -13,7 +13,9 @@ import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/screens/audio_settings.dart";
 import "package:al_quran_v3/src/features/audio/presentation/widgets/reciter_overview.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
+import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_state.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
@@ -32,11 +34,13 @@ import "downloaded_translations_settings.dart";
 class QuranScriptSettings extends StatelessWidget {
   final bool asPage;
   final bool showAudioSpeedController;
+  final int? currentPage;
 
   const QuranScriptSettings({
     super.key,
     this.asPage = false,
     this.showAudioSpeedController = true,
+    this.currentPage,
   });
 
   @override
@@ -186,6 +190,74 @@ class QuranScriptSettings extends StatelessWidget {
           ),
           const Gap(12),
           getScriptSelectionSegmentedButtons(context),
+          const Gap(10),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              final targetPage =
+                  currentPage ??
+                  getPageNumber(context.read<QuranViewCubit>().state.ayahKey) ??
+                  1;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      KfgqpcV4LayoutScreen(initialPage: targetPage),
+                ),
+              );
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: themeState.primary.withValues(
+                  alpha: isDark ? 0.12 : 0.06,
+                ),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: themeState.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    FluentIcons.book_open_24_filled,
+                    size: 18,
+                    color: themeState.primary,
+                  ),
+                  const Gap(10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          appLocalizations.mushaf,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : Colors.grey.shade900,
+                          ),
+                        ),
+                        Text(
+                          appLocalizations.madani15Line,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isDark
+                                ? Colors.grey.shade400
+                                : Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: themeState.primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
           const Gap(14),
           // Live Ayah Preview
           Container(

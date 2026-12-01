@@ -9,12 +9,20 @@ import "package:flutter_bloc/flutter_bloc.dart";
 
 /// Main entry point for the KFGQPC V4 Mushaf feature.
 class KfgqpcV4LayoutScreen extends StatelessWidget {
-  const KfgqpcV4LayoutScreen({super.key});
+  final int? initialPage;
+
+  const KfgqpcV4LayoutScreen({super.key, this.initialPage});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) => getIt<MushafCubit>(),
+      create: (context) {
+        final cubit = getIt<MushafCubit>();
+        if (initialPage != null) {
+          cubit.checkStatus(initialPage: initialPage);
+        }
+        return cubit;
+      },
       child: const _MushafViewOrchestrator(),
     );
   }
