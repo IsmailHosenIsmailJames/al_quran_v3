@@ -1,48 +1,44 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/common_functions/remove_html_tag.dart";
+import "package:al_quran_v3/src/core/resources/quran_resources/language_resources.dart";
+import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meta/meta_data_sajda.dart"
     show metaDataSajda;
 import "package:al_quran_v3/src/core/resources/quran_resources/meta/meta_data_surah.dart";
+import "package:al_quran_v3/src/core/resources/quran_resources/models/resources_model.dart";
+import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
+import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/audio/data/models/audio_controller_ui_model.dart";
-import "package:al_quran_v3/src/features/audio/domain/utils/segment_highlight_helper.dart";
+import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
-import "package:al_quran_v3/src/features/audio/presentation/cubit/player_position_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/player_state_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
-import "package:al_quran_v3/src/features/audio/data/models/audio_player_position_model.dart";
-import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
-import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
-import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
-import "package:al_quran_v3/src/core/resources/quran_resources/language_resources.dart";
-import "package:al_quran_v3/src/core/resources/quran_resources/models/resources_model.dart";
+import "package:al_quran_v3/src/features/collections/presentation/widgets/popups/add_note_popup.dart";
+import "package:al_quran_v3/src/features/collections/presentation/widgets/popups/add_to_pinned_popup.dart";
 import "package:al_quran_v3/src/features/home/presentation/widgets/quran_tab/quran_index_badge.dart";
-import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_state.dart";
-import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_to_highlight.dart";
-import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/get_translation_with_word_by_word.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/word_by_word_function.dart";
-import "package:al_quran_v3/src/features/quran_script_view/presentation/utils/show_popup_word_function.dart";
-import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
+import "package:al_quran_v3/src/features/quran_script_view/data/processor/script_processor.dart";
+import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_cubit.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_state.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_to_highlight.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_state.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/utils/show_popup_word_function.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/ayah_by_ayah/fast_translation_text.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/ayah_by_ayah/share_bottom_dialog.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/script_view/active_word_highlight_builder.dart";
 import "package:al_quran_v3/src/features/surah_list/data/models/surah_info_model.dart";
 import "package:al_quran_v3/src/features/tafsir/presentation/screens/tafsir_view.dart";
-import "package:al_quran_v3/src/features/collections/presentation/widgets/popups/add_to_pinned_popup.dart";
-import "package:al_quran_v3/src/features/collections/presentation/widgets/popups/add_note_popup.dart";
-import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/ayah_by_ayah/share_bottom_dialog.dart";
-import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
-import "package:al_quran_v3/src/features/quran_script_view/data/processor/script_processor.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
-import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
 import "package:just_audio/just_audio.dart" as just_audio;
-
-import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
-import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
+import "package:material_ui/material_ui.dart";
 
 /// Top-level helper function for backward compatibility.
 Widget getAyahByAyahCard({
@@ -74,8 +70,8 @@ Widget getAyahByAyahCard({
   );
 }
 
-/// A high-performance, modern card representing a single Ayah with
-/// its Arabic calligraphy, actions toolbar, translation, footnotes, and word-by-word pills.
+/// A high-performance card representing a single Ayah with its Arabic calligraphy,
+/// actions toolbar, translation, footnotes, and word-by-word pills.
 class AyahByAyahCard extends StatelessWidget {
   final String ayahKey;
   final bool? showFullKey;
@@ -87,6 +83,13 @@ class AyahByAyahCard extends StatelessWidget {
   final List<TranslationOfAyah> translationListWithInfo;
   final List wordByWord;
   final bool? showBottomsheetOnTap;
+
+  static final Map<String, bool> _sajdaRequiredByKey = {
+    for (final Map sajdaAyah in metaDataSajda)
+      if (sajdaAyah["verse_key"] is String)
+        sajdaAyah["verse_key"] as String:
+            (sajdaAyah["required"] as bool?) ?? false,
+  };
 
   const AyahByAyahCard({
     super.key,
@@ -112,29 +115,30 @@ class AyahByAyahCard extends StatelessWidget {
     final int surahNumber = int.tryParse(parts.first) ?? 1;
     final int ayahNumber = int.tryParse(parts.last) ?? 1;
 
-    final List<ResourcesModel?> translationBookInfoList =
-        translationListWithInfo
-            .map<ResourcesModel?>((e) => e.bookInfo)
-            .toList();
+    final List<ResourcesModel?> translationBookInfoList = translationListWithInfo
+        .map<ResourcesModel?>((e) => e.bookInfo)
+        .toList();
 
     final List<String> translationList = translationListWithInfo
         .map<String>((e) => e.translation?["t"] ?? "Translation Not Found")
         .toList();
 
-    final List<Map<int, String>> footNoteAsStringMap = [];
-    for (int index = 0; index < translationListWithInfo.length; index++) {
-      final Map footNote =
-          translationListWithInfo[index].translation?["f"] ?? {};
-      String footNoteAsString = "\n";
-      if (footNote.isNotEmpty) {
-        footNote.forEach((key, value) {
-          footNoteAsString += "$key. $value\n";
-        });
-        footNoteAsStringMap.add({index: footNoteAsString});
-      } else {
-        footNoteAsStringMap.add({});
-      }
-    }
+    final List<Map<int, String>> footNoteAsStringMap = [
+      for (int index = 0; index < translationListWithInfo.length; index++)
+        if ((translationListWithInfo[index].translation?["f"] as Map?)
+                ?.isNotEmpty ==
+            true)
+          {
+            index: (translationListWithInfo[index].translation?["f"] as Map)
+                .entries
+                .fold<String>(
+                  "\n",
+                  (acc, entry) => "$acc${entry.key}. ${entry.value}\n",
+                ),
+          }
+        else
+          {},
+    ];
 
     final bool supportsWordByWord =
         WordByWordFunction.getSelectedWordByWordBook() != null;
@@ -143,22 +147,13 @@ class AyahByAyahCard extends StatelessWidget {
       metaDataSurah["$surahNumber"]!,
     );
 
-    bool isSajdaAyah = false;
-    bool isSajdaRequired = false;
-    for (Map sajdaAyah in metaDataSajda) {
-      if (sajdaAyah["verse_key"] == ayahKey) {
-        isSajdaAyah = true;
-        isSajdaRequired = sajdaAyah["required"] ?? false;
-        break;
-      }
-    }
+    final bool? sajdaRequired = _sajdaRequiredByKey[ayahKey];
 
     return BlocBuilder<QuranViewCubit, QuranViewState>(
       builder: (context, quranViewState) {
         return BlocBuilder<AyahToHighlight, String?>(
-          buildWhen: (previous, current) {
-            return (previous == ayahKey) || (current == ayahKey);
-          },
+          buildWhen: (previous, current) =>
+              previous == ayahKey || current == ayahKey,
           builder: (context, ayahToHighlightState) {
             final bool isHighlighted = ayahToHighlightState == ayahKey;
 
@@ -193,7 +188,6 @@ class AyahByAyahCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Top Toolbar: Verse Index + Actions (Tafsir, Share, Note, Pin, Play)
                   if (showTopOptions && !quranViewState.hideToolbar)
                     _AyahToolbar(
                       ayahKey: ayahKey,
@@ -209,31 +203,44 @@ class AyahByAyahCard extends StatelessWidget {
                       l10n: l10n,
                     ),
 
-                  if (!quranViewState.hideQuranAyah) const Gap(12),
-
-                  // Arabic Quran Script
-                  if (!quranViewState.hideQuranAyah)
-                    _AyahArabicSection(
-                      surahNumber: surahNumber,
-                      ayahNumber: ayahNumber,
-                      quranViewState: quranViewState,
-                      themeState: themeState,
-                      isCenter: isCenter,
-                      showBottomsheetOnTap: showBottomsheetOnTap,
+                  if (!quranViewState.hideQuranAyah) ...[
+                    const Gap(12),
+                    Align(
+                      alignment: isCenter
+                          ? Alignment.center
+                          : Alignment.centerRight,
+                      child: ScriptProcessor(
+                        scriptInfo: ScriptInfo(
+                          surahNumber: surahNumber,
+                          ayahNumber: ayahNumber,
+                          quranScriptType: quranViewState.quranScriptType,
+                          showWordHighlights:
+                              quranViewState.enableWordByWordHighlight == true,
+                          textStyle: TextStyle(
+                            fontSize: quranViewState.fontSize,
+                            height: quranViewState.lineHeight,
+                          ),
+                        ),
+                        showBottomsheetOnTap: showBottomsheetOnTap,
+                        tajweedColorEnable:
+                            quranViewState.quranScriptType ==
+                                QuranScriptType.uthmani
+                            ? quranViewState.useTajweedOnUthmani
+                            : quranViewState.useTajweedOnIndopak,
+                        themeState: themeState,
+                      ),
                     ),
+                  ],
 
-                  // Sajda Indicator Banner
-                  if (isSajdaAyah) ...[
+                  if (sajdaRequired != null) ...[
                     const Gap(10),
                     _SajdaBanner(
-                      isSajdaRequired: isSajdaRequired,
-                      themeState: themeState,
+                      isSajdaRequired: sajdaRequired,
                       isDark: isDark,
                       l10n: l10n,
                     ),
                   ],
 
-                  // Translation Section
                   if (!showOnlyAyah && !quranViewState.hideTranslation) ...[
                     const Gap(12),
                     _AyahTranslationSection(
@@ -248,17 +255,12 @@ class AyahByAyahCard extends StatelessWidget {
                     ),
                   ],
 
-                  // Word-by-Word Expandable Section
                   if (supportsWordByWord &&
                       !quranViewState.hideWordByWord &&
                       wordByWord.isNotEmpty) ...[
                     const Gap(8),
                     if (!quranViewState.alwaysOpenWordByWord)
-                      _WordByWordExpandToggle(
-                        ayahKey: ayahKey,
-                        themeState: themeState,
-                        l10n: l10n,
-                      ),
+                      _WordByWordExpandToggle(ayahKey: ayahKey, l10n: l10n),
                     const Gap(4),
                     _WordByWordContent(
                       ayahKey: ayahKey,
@@ -280,9 +282,6 @@ class AyahByAyahCard extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Subcomponent 1: Ayah Toolbar
-// ---------------------------------------------------------------------------
 class _AyahToolbar extends StatelessWidget {
   final String ayahKey;
   final int ayahNumber;
@@ -312,37 +311,39 @@ class _AyahToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Widget leadingBadge = showFullKey == true
+        ? Flexible(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                QuranIndexBadge(index: ayahNumber, size: 32),
+                const Gap(8),
+                Flexible(
+                  child: Text(
+                    "${getSurahName(context, surahInfoModel.id)} (${localizedNumber(context, surahNumber)}:${localizedNumber(context, ayahNumber)})",
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? Colors.grey.shade300
+                          : Colors.grey.shade800,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          )
+        : QuranIndexBadge(index: ayahNumber, size: 32);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Islamic Octagonal Number Badge + Optional Full Surah/Ayah Reference
-
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            QuranIndexBadge(index: ayahNumber, size: 32),
-            if (showFullKey == true) ...[
-              const Gap(8),
-              Flexible(
-                child: Text(
-                  "${getSurahName(context, surahInfoModel.id)} (${localizedNumber(context, surahNumber)}:${localizedNumber(context, ayahNumber)})",
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.grey.shade300 : Colors.grey.shade800,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ],
-        ),
-
+        leadingBadge,
         const Gap(8),
-
-        // Actions Row
         Flexible(
+          flex: showFullKey == true ? 2 : 1,
           child: Align(
             alignment: Alignment.centerRight,
             child: SingleChildScrollView(
@@ -350,7 +351,6 @@ class _AyahToolbar extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Tafsir Action Pill
                   SizedBox(
                     height: 30,
                     child: TextButton.icon(
@@ -391,12 +391,9 @@ class _AyahToolbar extends StatelessWidget {
                     ),
                   ),
                   const Gap(4),
-
-                  // Share Action Icon
                   _ActionIconButton(
                     icon: FluentIcons.share_20_regular,
                     tooltip: l10n.shareButton,
-                    themeState: themeState,
                     isDark: isDark,
                     onTap: () {
                       showShareBottomDialog(
@@ -413,28 +410,20 @@ class _AyahToolbar extends StatelessWidget {
                     },
                   ),
                   const Gap(4),
-
-                  // Add Note Action Icon
                   _ActionIconButton(
                     icon: FluentIcons.note_add_20_regular,
                     tooltip: l10n.addNoteButton,
-                    themeState: themeState,
                     isDark: isDark,
                     onTap: () => showAddNotePopup(context, ayahKey),
                   ),
                   const Gap(4),
-
-                  // Pin / Bookmark Action Icon
                   _ActionIconButton(
                     icon: FluentIcons.bookmark_20_regular,
                     tooltip: l10n.pinToCollectionButton,
-                    themeState: themeState,
                     isDark: isDark,
                     onTap: () => showAddToPinnedPopup(context, ayahKey),
                   ),
                   const Gap(4),
-
-                  // Play / Audio Action Icon
                   _AyahPlayButton(
                     ayahKey: ayahKey,
                     themeState: themeState,
@@ -453,14 +442,12 @@ class _AyahToolbar extends StatelessWidget {
 class _ActionIconButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
-  final ThemeState themeState;
   final bool isDark;
   final VoidCallback onTap;
 
   const _ActionIconButton({
     required this.icon,
     required this.tooltip,
-    required this.themeState,
     required this.isDark,
     required this.onTap,
   });
@@ -509,17 +496,32 @@ class _AyahPlayButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<AudioUiCubit, AudioControllerUiState>(
       buildWhen: (prev, curr) =>
+          prev.showUi != curr.showUi ||
           prev.isInsideQuranPlayer != curr.isInsideQuranPlayer ||
           prev.isPlayList != curr.isPlayList,
       builder: (context, audioUiState) {
-        return BlocBuilder<PlayerStateCubit, PlayerState>(
-          builder: (context, playerState) {
-            return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
-              builder: (context, ayahKeyManagement) {
-                final bool isPlaying = playerState.isPlaying;
-                final bool isCurrent =
-                    ayahKeyManagement.current == ayahKey &&
-                    audioUiState.isInsideQuranPlayer;
+        final bool isPlayerActive =
+            audioUiState.showUi && audioUiState.isInsideQuranPlayer;
+
+        return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
+          buildWhen: (prev, curr) =>
+              prev.current != curr.current &&
+              (prev.current == ayahKey || curr.current == ayahKey),
+          builder: (context, ayahKeyManagement) {
+            final bool isCurrent =
+                isPlayerActive && ayahKeyManagement.current == ayahKey;
+
+            return BlocBuilder<PlayerStateCubit, PlayerState>(
+              buildWhen: (prev, curr) =>
+                  isCurrent &&
+                  (prev.isPlaying != curr.isPlaying || prev.state != curr.state),
+              builder: (context, playerState) {
+                final bool isPlaying = isCurrent && playerState.isPlaying;
+                final bool isLoading =
+                    isCurrent &&
+                    (playerState.state == just_audio.ProcessingState.loading ||
+                        playerState.state ==
+                            just_audio.ProcessingState.buffering);
 
                 return SizedBox(
                   height: 32,
@@ -548,7 +550,7 @@ class _AyahPlayButton extends StatelessWidget {
                     ),
                     onPressed: () async {
                       final reciter = context.read<ReciterCubit>().state;
-                      if (!audioUiState.isInsideQuranPlayer) {
+                      if (!isPlayerActive) {
                         await AudioPlayerManager.playSingleAyah(
                           ayahKey: ayahKey,
                           reciterInfoModel: reciter,
@@ -577,10 +579,7 @@ class _AyahPlayButton extends StatelessWidget {
                         }
                       }
                     },
-                    icon:
-                        (isCurrent &&
-                            playerState.state ==
-                                just_audio.ProcessingState.loading)
+                    icon: isLoading
                         ? const SizedBox(
                             height: 14,
                             width: 14,
@@ -590,7 +589,7 @@ class _AyahPlayButton extends StatelessWidget {
                             ),
                           )
                         : Icon(
-                            isPlaying && isCurrent
+                            isPlaying
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
                             size: 18,
@@ -606,70 +605,20 @@ class _AyahPlayButton extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Subcomponent 2: Arabic Script
-// ---------------------------------------------------------------------------
-class _AyahArabicSection extends StatelessWidget {
-  final int surahNumber;
-  final int ayahNumber;
-  final QuranViewState quranViewState;
-  final ThemeState themeState;
-  final bool isCenter;
-  final bool? showBottomsheetOnTap;
-
-  const _AyahArabicSection({
-    required this.surahNumber,
-    required this.ayahNumber,
-    required this.quranViewState,
-    required this.themeState,
-    required this.isCenter,
-    this.showBottomsheetOnTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: isCenter ? Alignment.center : Alignment.centerRight,
-      child: ScriptProcessor(
-        scriptInfo: ScriptInfo(
-          surahNumber: surahNumber,
-          ayahNumber: ayahNumber,
-          quranScriptType: quranViewState.quranScriptType,
-          showWordHighlights: quranViewState.enableWordByWordHighlight == true,
-          textStyle: TextStyle(
-            fontSize: quranViewState.fontSize,
-            height: quranViewState.lineHeight,
-          ),
-        ),
-        showBottomsheetOnTap: showBottomsheetOnTap,
-        tajweedColorEnable:
-            quranViewState.quranScriptType == QuranScriptType.uthmani
-            ? quranViewState.useTajweedOnUthmani
-            : quranViewState.useTajweedOnIndopak,
-        themeState: themeState,
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Subcomponent 3: Sajda Banner
-// ---------------------------------------------------------------------------
 class _SajdaBanner extends StatelessWidget {
   final bool isSajdaRequired;
-  final ThemeState themeState;
   final bool isDark;
   final AppLocalizations l10n;
 
   const _SajdaBanner({
     required this.isSajdaRequired,
-    required this.themeState,
     required this.isDark,
     required this.l10n,
   });
 
   @override
   Widget build(BuildContext context) {
+    final Color accent = isDark ? Colors.amber.shade300 : Colors.amber.shade800;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
@@ -684,16 +633,18 @@ class _SajdaBanner extends StatelessWidget {
             height: 20,
             width: 20,
             image: const AssetImage("assets/img/sajadah.png"),
-            color: isDark ? Colors.amber.shade300 : Colors.amber.shade800,
+            color: accent,
             colorBlendMode: BlendMode.srcIn,
           ),
           const Gap(8),
-          Text(
-            "${l10n.sajdaAyah} - ${isSajdaRequired ? l10n.required : l10n.optional}",
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: isDark ? Colors.amber.shade300 : Colors.amber.shade800,
+          Flexible(
+            child: Text(
+              "${l10n.sajdaAyah} - ${isSajdaRequired ? l10n.required : l10n.optional}",
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: accent,
+              ),
             ),
           ),
         ],
@@ -702,9 +653,6 @@ class _SajdaBanner extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Subcomponent 4: Translation & Footnote Section
-// ---------------------------------------------------------------------------
 class _AyahTranslationSection extends StatelessWidget {
   final List<String> translationList;
   final List<Map<int, String>> footNoteAsStringMap;
@@ -734,13 +682,17 @@ class _AyahTranslationSection extends StatelessWidget {
         final String translation = translationList[index];
         final Map<int, String> footNote = footNoteAsStringMap[index];
         final ResourcesModel? bookModel = translationBookInfoList[index];
+        final String bookName =
+            bookModel?.name ?? bookModel?.fileName.split("/").last ?? "";
+        final String nativeLang = bookModel?.language != null
+            ? " (${languageNativeNames[bookModel!.language.toLowerCase()] ?? ""})"
+            : "";
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 8.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Translation Text with Fast Zero-DOM renderer
               FastTranslationText(
                 text: translation,
                 style: TextStyle(
@@ -749,8 +701,6 @@ class _AyahTranslationSection extends StatelessWidget {
                   color: isDark ? Colors.grey.shade200 : Colors.grey.shade900,
                 ),
               ),
-
-              // Footnotes if available and enabled
               if (footNote.isNotEmpty &&
                   !showOnlyAyah &&
                   !quranViewState.hideFootnote) ...[
@@ -763,10 +713,7 @@ class _AyahTranslationSection extends StatelessWidget {
                   l10n: l10n,
                 ),
               ],
-
               const Gap(4),
-
-              // Translation Source Attribution
               Row(
                 children: [
                   Container(
@@ -775,28 +722,33 @@ class _AyahTranslationSection extends StatelessWidget {
                     color: isDark ? Colors.grey.shade700 : Colors.grey.shade400,
                   ),
                   const Gap(6),
-                  Text(
-                    bookModel?.name ??
-                        bookModel?.fileName.split("/").last ??
-                        "",
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: isDark
-                          ? Colors.grey.shade400
-                          : Colors.grey.shade600,
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(
+                        text: bookName,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: isDark
+                              ? Colors.grey.shade400
+                              : Colors.grey.shade600,
+                        ),
+                        children: [
+                          if (nativeLang.isNotEmpty)
+                            TextSpan(
+                              text: nativeLang,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.normal,
+                                color: Colors.grey.shade500,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (bookModel?.language != null)
-                    Text(
-                      " (${languageNativeNames[bookModel!.language.toLowerCase()] ?? ""})",
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: isDark
-                            ? Colors.grey.shade500
-                            : Colors.grey.shade500,
-                      ),
-                    ),
                 ],
               ),
             ],
@@ -878,19 +830,11 @@ class _FootnoteWidget extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Subcomponent 5: Word-By-Word Section
-// ---------------------------------------------------------------------------
 class _WordByWordExpandToggle extends StatelessWidget {
   final String ayahKey;
-  final ThemeState themeState;
   final AppLocalizations l10n;
 
-  const _WordByWordExpandToggle({
-    required this.ayahKey,
-    required this.themeState,
-    required this.l10n,
-  });
+  const _WordByWordExpandToggle({required this.ayahKey, required this.l10n});
 
   @override
   Widget build(BuildContext context) {
@@ -916,6 +860,9 @@ class _WordByWordExpandToggle extends StatelessWidget {
               AyahByAyahInScrollInfoCubit,
               AyahByAyahInScrollInfoState
             >(
+              buildWhen: (prev, curr) =>
+                  (prev.expandedForWordByWord?.contains(ayahKey) == true) !=
+                  (curr.expandedForWordByWord?.contains(ayahKey) == true),
               builder: (context, scrollState) {
                 final isExpanded =
                     scrollState.expandedForWordByWord?.contains(ayahKey) ==
@@ -961,6 +908,9 @@ class _WordByWordContent extends StatelessWidget {
       AyahByAyahInScrollInfoCubit,
       AyahByAyahInScrollInfoState
     >(
+      buildWhen: (prev, curr) =>
+          (prev.expandedForWordByWord?.contains(ayahKey) == true) !=
+          (curr.expandedForWordByWord?.contains(ayahKey) == true),
       builder: (context, ayahScrollState) {
         final bool isVisible =
             (ayahScrollState.expandedForWordByWord?.contains(ayahKey) ==
@@ -969,162 +919,98 @@ class _WordByWordContent extends StatelessWidget {
 
         if (!isVisible) return const SizedBox.shrink();
 
-        return BlocBuilder<ReciterCubit, ReciterInfoModel>(
-          builder: (context, reciterState) {
-            final List<List>? segments = context
-                .read<ReciterCubit>()
-                .getAyahSegments(ayahKey);
+        final bool tajweedColorEnable =
+            quranViewState.quranScriptType == QuranScriptType.uthmani
+            ? quranViewState.useTajweedOnUthmani
+            : quranViewState.useTajweedOnIndopak;
 
-            return BlocBuilder<AudioUiCubit, AudioControllerUiState>(
-              buildWhen: (prev, curr) =>
-                  prev.isInsideQuranPlayer != curr.isInsideQuranPlayer,
-              builder: (context, audioUiState) {
-                return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
-                  buildWhen: (prev, curr) =>
-                      prev.current != curr.current &&
-                      (prev.current == ayahKey || curr.current == ayahKey),
-                  builder: (context, ayahKeyState) {
-                    final bool isThisAyahActive =
-                        audioUiState.isInsideQuranPlayer &&
-                        quranViewState.enableWordByWordHighlight &&
-                        ayahKeyState.current == ayahKey &&
-                        segments != null;
+        return ActiveWordHighlightBuilder(
+          ayahKey: ayahKey,
+          trackActiveAyah: false,
+          enableWordHighlight: quranViewState.enableWordByWordHighlight,
+          builder: (context, activeAyahKey, activeWordKey) {
+            return Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                textDirection: TextDirection.rtl,
+                children: List.generate(wordByWord.length, (index) {
+                  final String currentWordKey =
+                      "$surahNumber:$ayahNumber:${index + 1}";
+                  final bool isHighlighted = activeWordKey == currentWordKey;
 
-                    return BlocBuilder<
-                      PlayerPositionCubit,
-                      AudioPlayerPositionModel
-                    >(
-                      buildWhen: (previous, current) {
-                        if (!isThisAyahActive) return false;
-                        final prevWord = findActiveWordKeyForSegments(
-                          currentAyahKey: ayahKey,
-                          segments: segments,
-                          position: previous.currentDuration,
-                        );
-                        final nextWord = findActiveWordKeyForSegments(
-                          currentAyahKey: ayahKey,
-                          segments: segments,
-                          position: current.currentDuration,
-                        );
-                        return prevWord != nextWord;
-                      },
-                      builder: (context, playPositionState) {
-                        final String? activeWordKey = isThisAyahActive
-                            ? findActiveWordKeyForSegments(
-                                currentAyahKey: ayahKey,
-                                segments: segments,
-                                position: playPositionState.currentDuration,
-                              )
-                            : null;
-
-                        return Align(
-                          alignment: Alignment.centerRight,
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            textDirection: TextDirection.rtl,
-                            children: List.generate(wordByWord.length, (index) {
-                              final String currentWordKey =
-                                  "$surahNumber:$ayahNumber:${index + 1}";
-                              final bool isHighlighted =
-                                  activeWordKey == currentWordKey;
-
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(10),
-                                onTap: () async {
-                                  final List<String> wordsKey = List.generate(
-                                    wordByWord.length,
-                                    (i) => "$surahNumber:$ayahNumber:${i + 1}",
-                                  );
-                                  showPopupWordFunction(
-                                    context: context,
-                                    wordKeys: wordsKey,
-                                    initWordIndex: index,
-                                    wordByWordList:
-                                        await WordByWordFunction.getAyahWordByWordData(
-                                          "${wordsKey.first.split(":")[0]}:${wordsKey.first.split(":")[1]}",
-                                        ) ??
-                                        [],
-                                  );
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isHighlighted
-                                        ? themeState.primary.withValues(
-                                            alpha: 0.15,
-                                          )
-                                        : (isDark
-                                              ? Colors.white.withValues(
-                                                  alpha: 0.04,
-                                                )
-                                              : themeState.primary.withValues(
-                                                  alpha: 0.06,
-                                                )),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: isHighlighted
-                                          ? themeState.primary
-                                          : (isDark
-                                                ? Colors.white.withValues(
-                                                    alpha: 0.06,
-                                                  )
-                                                : themeState.primary.withValues(
-                                                    alpha: 0.15,
-                                                  )),
-                                      width: isHighlighted ? 1.5 : 1,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ScriptProcessor(
-                                        scriptInfo: ScriptInfo(
-                                          surahNumber: surahNumber,
-                                          ayahNumber: ayahNumber,
-                                          quranScriptType:
-                                              quranViewState.quranScriptType,
-                                          wordIndex: index,
-                                          textStyle: TextStyle(
-                                            fontSize: quranViewState.fontSize,
-                                            height: quranViewState.lineHeight,
-                                          ),
-                                        ),
-                                        tajweedColorEnable:
-                                            quranViewState.quranScriptType ==
-                                                QuranScriptType.uthmani
-                                            ? quranViewState.useTajweedOnUthmani
-                                            : quranViewState
-                                                  .useTajweedOnIndopak,
-                                        themeState: themeState,
-                                      ),
-                                      const Gap(2),
-                                      Text(
-                                        removeHtmlTags(
-                                          wordByWord[index].toString(),
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: isDark
-                                              ? Colors.grey.shade400
-                                              : Colors.grey.shade700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            }),
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      final List<String> wordsKey = List.generate(
+                        wordByWord.length,
+                        (i) => "$surahNumber:$ayahNumber:${i + 1}",
+                      );
+                      showPopupWordFunction(
+                        context: context,
+                        wordKeys: wordsKey,
+                        initWordIndex: index,
+                        wordByWordList: wordByWord,
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isHighlighted
+                            ? themeState.primary.withValues(alpha: 0.15)
+                            : (isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : themeState.primary.withValues(alpha: 0.06)),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isHighlighted
+                              ? themeState.primary
+                              : (isDark
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : themeState.primary.withValues(
+                                        alpha: 0.15,
+                                      )),
+                          width: isHighlighted ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ScriptProcessor(
+                            scriptInfo: ScriptInfo(
+                              surahNumber: surahNumber,
+                              ayahNumber: ayahNumber,
+                              quranScriptType: quranViewState.quranScriptType,
+                              wordIndex: index,
+                              skipWordTap: true,
+                              textStyle: TextStyle(
+                                fontSize: quranViewState.fontSize,
+                                height: quranViewState.lineHeight,
+                              ),
+                            ),
+                            tajweedColorEnable: tajweedColorEnable,
+                            themeState: themeState,
                           ),
-                        );
-                      },
-                    );
-                  },
-                );
-              },
+                          const Gap(2),
+                          Text(
+                            removeHtmlTags(wordByWord[index].toString()),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark
+                                  ? Colors.grey.shade400
+                                  : Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ),
             );
           },
         );

@@ -134,6 +134,10 @@ class AutoScrollCubit extends Cubit<AutoScrollState> {
 
   void _disableWakelock() {
     try {
+      if (Hive.isBoxOpen("user") &&
+          Hive.box("user").get("keep_wake_lock", defaultValue: false) == true) {
+        return;
+      }
       WakelockPlus.disable().catchError((_) {});
     } catch (_) {}
   }
