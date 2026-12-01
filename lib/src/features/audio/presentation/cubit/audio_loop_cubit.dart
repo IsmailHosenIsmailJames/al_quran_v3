@@ -43,6 +43,11 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
   }
 
   Future<void> toggleQuickLoopMode() async {
+    if (state.isRangeActive) {
+      await clearRange();
+      await setLoopMode(LoopMode.one);
+      return;
+    }
     LoopMode nextMode;
     switch (state.loopMode) {
       case LoopMode.off:
@@ -109,11 +114,9 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
   }
 
   Future<void> clearRange() async {
-    try {
-      if (AudioPlayerManager.hasActivePlayer) {
-        await AudioPlayerManager.audioPlayer.setLoopMode(LoopMode.off);
-      }
-    } catch (_) {}
+    final hadPerAyahRepeat = state.isRangeActive && state.repeatEachAyah > 1;
+    AudioPlayerManager.cancelPauseBetweenTimer();
+
     if (!isClosed) {
       emit(
         state.copyWith(
@@ -126,6 +129,12 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
         ),
       );
     }
+
+    try {
+      await AudioPlayerManager.clearActiveRangeEffects(
+        hadPerAyahRepeat: hadPerAyahRepeat,
+      );
+    } catch (_) {}
   }
 
   /// Clears active range state only if one is currently active (e.g., when

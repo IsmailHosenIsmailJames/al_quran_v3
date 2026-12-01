@@ -156,5 +156,29 @@ void main() {
         expect(cubit.state.pauseBetweenAyahsSeconds, equals(0));
       },
     );
+
+    test(
+      "toggleQuickLoopMode clears active range cleanly before switching loop mode",
+      () async {
+        await cubit.setRange(
+          startSurah: 1,
+          startAyah: 1,
+          endSurah: 1,
+          endAyah: 7,
+          repeatTargetCount: -1,
+          repeatEachAyah: 2,
+          pauseBetweenAyahsSeconds: 5,
+        );
+        expect(cubit.state.isRangeActive, isTrue);
+        expect(cubit.state.loopMode, equals(LoopMode.all));
+
+        await cubit.toggleQuickLoopMode();
+
+        expect(cubit.state.isRangeActive, isFalse);
+        expect(cubit.state.repeatEachAyah, equals(1));
+        expect(cubit.state.pauseBetweenAyahsSeconds, equals(0));
+        expect(cubit.state.loopMode, equals(LoopMode.one));
+      },
+    );
   });
 }

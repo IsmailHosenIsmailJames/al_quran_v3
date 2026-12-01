@@ -185,7 +185,7 @@ class _PrayerSettingsState extends State<PrayerSettings> {
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
             color: themeState.primary.withValues(alpha: isDark ? 0.2 : 0.1),
-            shape: BoxShape.circle,
+            borderRadius: BorderRadius.circular(9),
           ),
           child: Icon(icon, size: 17, color: themeState.primary),
         ),
@@ -458,6 +458,7 @@ class _PrayerSettingsState extends State<PrayerSettings> {
                 isDark: isDark,
                 trailing: Switch.adaptive(
                   value: isMasterEnabled,
+                  activeThumbColor: Colors.white,
                   activeTrackColor: themeState.primary,
                   onChanged: (value) async {
                     if (value) {
@@ -925,6 +926,7 @@ class _PrayerSettingsState extends State<PrayerSettings> {
                   ),
                   Switch.adaptive(
                     value: enforceAlarm,
+                    activeThumbColor: Colors.white,
                     activeTrackColor: themeState.primary,
                     onChanged: (value) {
                       context

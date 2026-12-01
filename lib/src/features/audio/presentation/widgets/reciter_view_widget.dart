@@ -19,7 +19,7 @@ Widget getReciterViewWidget(
   bool showSettingsIconButton = true,
   bool showDownloadIconButton = kIsWeb ? false : true,
 }) {
-  final themeState = context.read<ThemeCubit>().state;
+  final themeState = context.watch<ThemeCubit>().state;
   final l10n = AppLocalizations.of(context);
   final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -46,14 +46,12 @@ Widget getReciterViewWidget(
             if (showSettingsIconButton)
               Container(
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.white,
+                  color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: isDark
                         ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.grey.shade300,
+                        : Colors.grey.shade200,
                   ),
                   boxShadow: [
                     if (!isDark)
@@ -87,14 +85,12 @@ Widget getReciterViewWidget(
             if (showDownloadIconButton)
               Container(
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Colors.white,
+                  color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
                   shape: BoxShape.circle,
                   border: Border.all(
                     color: isDark
                         ? Colors.white.withValues(alpha: 0.08)
-                        : Colors.grey.shade300,
+                        : Colors.grey.shade200,
                   ),
                   boxShadow: [
                     if (!isDark)

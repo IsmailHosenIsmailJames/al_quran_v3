@@ -139,7 +139,12 @@ class QuranScriptSettings extends StatelessWidget {
 
     return asPage
         ? Scaffold(
+            backgroundColor: isDark
+                ? const Color(0xFF121212)
+                : const Color(0xFFF8F9FA),
             appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
               title: Text(
                 appLocalizations.quranScriptSettings,
                 style: const TextStyle(fontWeight: FontWeight.bold),
@@ -187,6 +192,7 @@ class QuranScriptSettings extends StatelessWidget {
             icon: FluentIcons.book_letter_24_regular,
             title: appLocalizations.quranStyle,
             themePrimary: themeState.primary,
+            isDark: isDark,
           ),
           const Gap(12),
           getScriptSelectionSegmentedButtons(context),
@@ -307,6 +313,7 @@ class QuranScriptSettings extends StatelessWidget {
             icon: FluentIcons.text_font_24_regular,
             title: "Typography & Font Settings",
             themePrimary: themeState.primary,
+            isDark: isDark,
           ),
           const Gap(14),
           const QuranFontSelectionWidget(),
@@ -386,6 +393,7 @@ class QuranScriptSettings extends StatelessWidget {
             icon: FluentIcons.eye_24_regular,
             title: "Display & Content Options",
             themePrimary: themeState.primary,
+            isDark: isDark,
           ),
           const Gap(10),
 
@@ -393,6 +401,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.quranAyah,
             value: !quranViewState.hideQuranAyah,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(hideQuranAyah: !v),
           ),
 
@@ -402,6 +411,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.translation,
             value: !quranViewState.hideTranslation,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(hideTranslation: !v),
           ),
 
@@ -417,6 +427,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.wordByWord,
             value: !quranViewState.hideWordByWord,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(hideWordByWord: !v),
           ),
 
@@ -426,6 +437,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.keepOpenWordByWord,
             value: quranViewState.alwaysOpenWordByWord,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(alwaysOpenWordByWord: v),
           ),
 
@@ -435,6 +447,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.wordByWordHighlight,
             value: quranViewState.enableWordByWordHighlight,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) =>
                 cubit.setViewOptions(enableWordByWordHighlight: v),
           ),
@@ -445,6 +458,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.footnote,
             value: !quranViewState.hideFootnote,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(hideFootnote: !v),
           ),
 
@@ -454,6 +468,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.circleJojomInQuranScript,
             value: quranViewState.circleJojom,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.changeCircleJojom(v),
           ),
 
@@ -463,6 +478,7 @@ class QuranScriptSettings extends StatelessWidget {
             title: appLocalizations.topToolbar,
             value: !quranViewState.hideToolbar,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(hideToolbar: !v),
           ),
         ],
@@ -487,6 +503,7 @@ class QuranScriptSettings extends StatelessWidget {
             icon: FluentIcons.headphones_24_regular,
             title: appLocalizations.selectReciter,
             themePrimary: themeState.primary,
+            isDark: isDark,
           ),
           const Gap(12),
           BlocBuilder<ReciterCubit, ReciterInfoModel>(
@@ -512,6 +529,7 @@ class QuranScriptSettings extends StatelessWidget {
             subtitle: appLocalizations.scrollWithRecitationDesc,
             value: quranViewState.scrollWithRecitation,
             themePrimary: themeState.primary,
+            isDark: isDark,
             onChanged: (v) => cubit.setViewOptions(scrollWithRecitation: v),
           ),
         ],
@@ -533,6 +551,7 @@ class QuranScriptSettings extends StatelessWidget {
             icon: Icons.motion_photos_auto_rounded,
             title: "Auto-Scroll Reading",
             themePrimary: themeState.primary,
+            isDark: isDark,
           ),
           const Gap(8),
           Text(
@@ -624,11 +643,19 @@ class QuranScriptSettings extends StatelessWidget {
     required IconData icon,
     required String title,
     required Color themePrimary,
+    required bool isDark,
   }) {
     return Row(
       children: [
-        Icon(icon, size: 18, color: themePrimary),
-        const Gap(8),
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: themePrimary.withValues(alpha: isDark ? 0.2 : 0.1),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(icon, size: 17, color: themePrimary),
+        ),
+        const Gap(10),
         Expanded(
           child: Text(
             title,
@@ -745,6 +772,7 @@ class QuranScriptSettings extends StatelessWidget {
     String? subtitle,
     required bool value,
     required Color themePrimary,
+    required bool isDark,
     required ValueChanged<bool> onChanged,
   }) {
     return Padding(
@@ -768,7 +796,9 @@ class QuranScriptSettings extends StatelessWidget {
                     subtitle,
                     style: TextStyle(
                       fontSize: 11.5,
-                      color: Colors.grey.shade600,
+                      color: isDark
+                          ? Colors.grey.shade400
+                          : Colors.grey.shade600,
                     ),
                   ),
                 ],
@@ -777,6 +807,7 @@ class QuranScriptSettings extends StatelessWidget {
           ),
           Switch.adaptive(
             value: value,
+            activeThumbColor: Colors.white,
             activeTrackColor: themePrimary,
             onChanged: onChanged,
           ),
@@ -791,6 +822,7 @@ class QuranScriptSettings extends StatelessWidget {
     AyahKeyManagement ayahState,
   ) {
     final l10n = AppLocalizations.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return BlocBuilder<ReciterCubit, ReciterInfoModel>(
       builder: (context, state) {
         final playlistIdx = ayahState.ayahList.indexOf(ayahState.current);
@@ -853,7 +885,10 @@ class QuranScriptSettings extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 6, left: 4),
                 child: Text(
                   "Ayah highlight active (word-by-word timing unavailable for this reciter)",
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                  ),
                 ),
               ),
           ],

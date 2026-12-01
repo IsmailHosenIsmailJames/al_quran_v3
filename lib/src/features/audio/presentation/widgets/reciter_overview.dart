@@ -26,7 +26,7 @@ Widget getReciterWidget({
 }) {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final theme = Theme.of(context);
-  final themeState = context.read<ThemeCubit>().state;
+  final themeState = context.watch<ThemeCubit>().state;
   final isDark = theme.brightness == Brightness.dark;
 
   return Material(
@@ -88,27 +88,30 @@ Widget getReciterWidget({
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(roundedRadius + 4),
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.05)
-              : Colors.grey.shade100,
+          color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
           border: Border.all(
             color: isDark
                 ? Colors.white.withValues(alpha: 0.08)
-                : Colors.grey.shade300,
+                : Colors.grey.shade200,
           ),
         ),
         child: Row(
           children: [
             // Reciter Avatar
             Container(
-              height: 72,
-              width: 72,
+              height: 62,
+              width: 62,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(roundedRadius),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.grey.shade200,
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 8,
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 6,
                     offset: const Offset(0, 2),
                   ),
                 ],
@@ -219,6 +222,7 @@ Widget getReciterWidget({
                   if (audioTabScreenState.bio != null) ...[
                     const Gap(6),
                     InkWell(
+                      borderRadius: BorderRadius.circular(6),
                       onTap: () {
                         launchUrl(
                           Uri.parse(audioTabScreenState.bio!),
@@ -236,13 +240,14 @@ Widget getReciterWidget({
                           const Gap(4),
                           Flexible(
                             child: Text(
-                              Uri.parse(audioTabScreenState.bio!).host,
+                              Uri.parse(
+                                audioTabScreenState.bio!,
+                              ).host.replaceFirst(RegExp(r"^www\."), ""),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: themeState.primary,
                                 fontWeight: FontWeight.w500,
-                                decoration: TextDecoration.underline,
                               ),
                             ),
                           ),
@@ -266,7 +271,7 @@ Widget _buildBadge(
   IconData? icon,
   bool isAccent = false,
 }) {
-  final themeState = context.read<ThemeCubit>().state;
+  final themeState = context.watch<ThemeCubit>().state;
   final isDark = Theme.of(context).brightness == Brightness.dark;
 
   final bgColor = isAccent

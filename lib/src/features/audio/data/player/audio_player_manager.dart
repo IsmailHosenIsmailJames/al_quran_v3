@@ -201,10 +201,6 @@ class AudioPlayerManager {
     });
 
     playerEventStream = player.playerEventStream.listen((event) {
-      if (event.playing) {
-        _pauseBetweenTimer?.cancel();
-        _pauseBetweenTimer = null;
-      }
       playerStateCubit.changeState(isPlaying: event.playing);
     });
 
@@ -301,7 +297,13 @@ class AudioPlayerManager {
             prevSurah != nextSurah;
 
         if (reachedEndOfAyah || reachedEndOfSurah) {
+          if (ayahKeyCubit.state.current != nextAyahKey) {
+            ayahKeyCubit.changeCurrentAyahKey(nextAyahKey);
+          }
+          _lastStreamIndex = event;
           await player.pause();
+          await player.seek(Duration.zero);
+          playerPositionCubit.changeCurrentPosition(Duration.zero);
           await sleepCubit.triggerExpiration();
           return;
         }
@@ -328,6 +330,7 @@ class AudioPlayerManager {
         if (!shouldContinue) {
           await player.pause();
           await player.seek(Duration.zero, index: 0);
+          playerPositionCubit.changeCurrentPosition(Duration.zero);
           _lastStreamIndex = 0;
           return;
         }
@@ -342,6 +345,8 @@ class AudioPlayerManager {
           player.playing) {
         final pauseSec = audioLoopCubit.state.pauseBetweenAyahsSeconds;
         await player.pause();
+        await player.seek(Duration.zero);
+        playerPositionCubit.changeCurrentPosition(Duration.zero);
         _pauseBetweenTimer?.cancel();
         _pauseBetweenTimer = Timer(Duration(seconds: pauseSec), () {
           if (_audioPlayer == player && isListening) {
@@ -681,11 +686,49 @@ class AudioPlayerManager {
     await seekToAyahKey(targetKey);
   }
 
+  static void cancelPauseBetweenTimer() {
+    _pauseBetweenTimer?.cancel();
+    _pauseBetweenTimer = null;
+  }
+
+  static Future<void> clearActiveRangeEffects({
+    required bool hadPerAyahRepeat,
+  }) async {
+    cancelPauseBetweenTimer();
+    final player = _audioPlayer;
+    if (player == null) return;
+    try {
+      await player.setLoopMode(LoopMode.off);
+    } catch (_) {}
+
+    if (!hadPerAyahRepeat || player.audioSource == null) return;
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    final ayahState = ctx.read<AyahKeyCubit>().state;
+    if (ayahState.ayahList.isEmpty) return;
+
+    final int currentUniqueIdx = ayahState.ayahList.indexOf(ayahState.current);
+    final bool wasPlaying = player.playing;
+    final audioUiState = ctx.read<AudioUiCubit>().state;
+    final reciter = ctx.read<ReciterCubit>().state;
+
+    await playMultipleAyahAsPlaylist(
+      startAyahKey: ayahState.ayahList.first,
+      endAyahKey: ayahState.ayahList.last,
+      isInsideQuran: audioUiState.isInsideQuranPlayer,
+      initialIndex: currentUniqueIdx >= 0 ? currentUniqueIdx : 0,
+      instantPlay: wasPlaying,
+      preserveRange: false,
+      reciterInfoModel: reciter,
+    );
+  }
+
   static Future<void> seekToAyahKey(String ayahKey) async {
     final player = _audioPlayer;
     if (player == null || player.audioSource == null) return;
     final targetPlaylistIdx = _playlistAyahKeys.indexOf(ayahKey);
     if (targetPlaylistIdx == -1) return;
+    cancelPauseBetweenTimer();
     _isManualSeek = true;
     await player.seek(Duration.zero, index: targetPlaylistIdx);
   }
@@ -972,29 +1015,54 @@ class AudioPlayerManager {
     try {
       playerStateCubit.changeState(processingState: ProcessingState.loading);
 
-      // Build sources concurrently per unique key for fast startup on long surahs
-      final List<AudioSource> uniqueSources = await Future.wait(
-        uniqueAyahList.map((ayahKey) {
-          final surahNum = int.tryParse(ayahKey.split(":").first) ?? 1;
-          final surahInfoModel = SurahInfoModel.fromMap(
-            metaDataSurah["$surahNum"]!,
-          );
-          return getAudioSourceFromAyahKey(
-            context,
-            ayahKey,
-            surahInfoModel,
-            reciterInfoModel,
-          );
-        }),
-      );
-      if (requestId != _playbackRequestId || !context.mounted) return;
-
-      final List<AudioSource> playlistSources = perAyahRepeat <= 1
-          ? uniqueSources
-          : [
-              for (int i = 0; i < uniqueAyahList.length; i++)
-                for (int r = 0; r < perAyahRepeat; r++) uniqueSources[i],
+      // Resolve downloaded paths once per unique key, then instantiate distinct
+      // AudioSource objects for every playlist entry so just_audio never
+      // shares a single AudioSource instance or duplicate MediaItem ID.
+      final List<AudioSource> playlistSources;
+      if (perAyahRepeat <= 1) {
+        playlistSources = await Future.wait(
+          uniqueAyahList.map((ayahKey) {
+            final surahNum = int.tryParse(ayahKey.split(":").first) ?? 1;
+            final surahInfoModel = SurahInfoModel.fromMap(
+              metaDataSurah["$surahNum"]!,
+            );
+            return getAudioSourceFromAyahKey(
+              context,
+              ayahKey,
+              surahInfoModel,
+              reciterInfoModel,
+            );
+          }),
+        );
+      } else {
+        final List<List<AudioSource>> perAyahGroups = await Future.wait(
+          uniqueAyahList.map((ayahKey) async {
+            final surahNum = int.tryParse(ayahKey.split(":").first) ?? 1;
+            final surahInfoModel = SurahInfoModel.fromMap(
+              metaDataSurah["$surahNum"]!,
+            );
+            final ayahNum = int.tryParse(ayahKey.split(":").last) ?? 1;
+            final String? localPath = await getDownloadedPathOfSurah(
+              surahInfoModel: surahInfoModel,
+              ayahNumber: ayahNum,
+              reciterInfoModel: reciterInfoModel,
+            );
+            return [
+              for (int r = 0; r < perAyahRepeat; r++)
+                _buildAudioSource(
+                  context,
+                  ayahKey,
+                  surahInfoModel,
+                  reciterInfoModel,
+                  localFilePath: localPath,
+                  sourceIdSuffix: "r$r",
+                ),
             ];
+          }),
+        );
+        playlistSources = [for (final group in perAyahGroups) ...group];
+      }
+      if (requestId != _playbackRequestId || !context.mounted) return;
 
       _playlistAyahKeys = expandedKeys;
       _lastStreamIndex = playlistInitialIndex;
@@ -1193,8 +1261,35 @@ class AudioPlayerManager {
     BuildContext context,
     String ayahKey,
     SurahInfoModel surahInfoModel,
-    ReciterInfoModel reciter,
-  ) async {
+    ReciterInfoModel reciter, {
+    String? sourceIdSuffix,
+  }) async {
+    final parts = ayahKey.split(":");
+    final int ayahNumber = int.tryParse(parts.last) ?? 1;
+    final String? audioFilePath = await getDownloadedPathOfSurah(
+      surahInfoModel: surahInfoModel,
+      ayahNumber: ayahNumber,
+      reciterInfoModel: reciter,
+    );
+
+    return _buildAudioSource(
+      context,
+      ayahKey,
+      surahInfoModel,
+      reciter,
+      localFilePath: audioFilePath,
+      sourceIdSuffix: sourceIdSuffix,
+    );
+  }
+
+  static AudioSource _buildAudioSource(
+    BuildContext context,
+    String ayahKey,
+    SurahInfoModel surahInfoModel,
+    ReciterInfoModel reciter, {
+    String? localFilePath,
+    String? sourceIdSuffix,
+  }) {
     final parts = ayahKey.split(":");
     final int ayahNumber = int.tryParse(parts.last) ?? 1;
     final String surahTitle = getSurahName(context, surahInfoModel.id);
@@ -1212,17 +1307,14 @@ class AudioPlayerManager {
       "ayahNumber": ayahNumber,
       "reciterName": reciter.name,
     };
+    final String sourceId = sourceIdSuffix != null
+        ? "$ayahKey#$sourceIdSuffix"
+        : ayahKey;
 
-    final String? audioFilePath = await getDownloadedPathOfSurah(
-      surahInfoModel: surahInfoModel,
-      ayahNumber: ayahNumber,
-      reciterInfoModel: reciter,
-    );
-
-    if (audioFilePath != null) {
+    if (localFilePath != null) {
       return AudioSessionCoordinator.fileSource(
-        audioFilePath,
-        id: ayahKey,
+        localFilePath,
+        id: sourceId,
         title: mediaTitle,
         album: album,
         artist: reciter.name,
@@ -1234,7 +1326,7 @@ class AudioPlayerManager {
 
     return AudioSessionCoordinator.uriSource(
       Uri.parse(getUrlOfAudioFromAyahKey(ayahKey, reciter)),
-      id: ayahKey,
+      id: sourceId,
       title: mediaTitle,
       album: album,
       artist: reciter.name,
