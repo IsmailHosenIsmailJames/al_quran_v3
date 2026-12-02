@@ -2009,4 +2009,36 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Nada Alarm Sistem';
+
+  @override
+  String get customCoordinatesOrAddress => 'Koordinat Kustom / Alamat';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Cari alamat atau masukkan garis lintang & bujur';
+
+  @override
+  String get addressOrTownHint => 'Alamat atau nama kota';
+
+  @override
+  String get latitudeRangeLabel => 'Lintang (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Bujur (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Kota / label opsional';
+
+  @override
+  String get invalidLatitudeError => 'Garis lintang harus antara -90 dan 90';
+
+  @override
+  String get invalidLongitudeError => 'Garis bujur harus antara -180 dan 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Akurasi kompas rendah — gerakkan ponsel membentuk angka 8 untuk kalibrasi';
+
+  @override
+  String get distanceLabel => 'Jarak';
 }

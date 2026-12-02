@@ -859,5 +859,15 @@
   "exactAlarmPermission": "التنبيهات الدقيقة",
   "exactAlarmPermissionDesc": "إطلاق التنبيهات في أوقات الصلاة بدقة",
   "appDefaultTone": "نغمة التطبيق الافتراضية",
-  "systemAlarmTone": "نغمة منبه النظام"
+  "systemAlarmTone": "نغمة منبه النظام",
+  "customCoordinatesOrAddress": "إحداثيات مخصصة / عنوان",
+  "customCoordinatesOrAddressDesc": "ابحث عن عنوان أو أدخل خط العرض وخط الطول",
+  "addressOrTownHint": "العنوان أو اسم المدينة",
+  "latitudeRangeLabel": "خط العرض (-90..90)",
+  "longitudeRangeLabel": "خط الطول (-180..180)",
+  "optionalCityLabelHint": "المدينة / التسمية (اختياري)",
+  "invalidLatitudeError": "يجب أن يكون خط العرض بين -90 و 90",
+  "invalidLongitudeError": "يجب أن يكون خط الطول بين -180 و 180",
+  "lowCompassAccuracyCalibration": "دقة البوصلة منخفضة — حرّك الهاتف على شكل رقم 8 للمعايرة",
+  "distanceLabel": "المسافة"
 }

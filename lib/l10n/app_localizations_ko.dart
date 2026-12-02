@@ -1962,4 +1962,35 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get systemAlarmTone => '시스템 알람음';
+
+  @override
+  String get customCoordinatesOrAddress => '사용자 지정 좌표 / 주소';
+
+  @override
+  String get customCoordinatesOrAddressDesc => '주소를 검색하거나 위도 및 경도를 입력하세요';
+
+  @override
+  String get addressOrTownHint => '주소 또는 도시 이름';
+
+  @override
+  String get latitudeRangeLabel => '위도 (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => '경도 (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => '도시 / 라벨(선택 사항)';
+
+  @override
+  String get invalidLatitudeError => '위도는 -90에서 90 사이여야 합니다';
+
+  @override
+  String get invalidLongitudeError => '경도는 -180에서 180 사이여야 합니다';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      '나침반 정확도가 낮습니다 — 보정하려면 휴대전화를 8자 모양으로 흔드세요';
+
+  @override
+  String get distanceLabel => '거리';
 }

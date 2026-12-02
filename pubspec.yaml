@@ -118,6 +118,7 @@ flutter:
     - assets/quran_script/
     - assets/meta_data/
     - assets/audio/
+    - assets/mushaf/
 
   fonts:
     ##### Uthmani/Madani Script Fonts #####

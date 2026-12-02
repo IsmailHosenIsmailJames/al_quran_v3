@@ -35,7 +35,31 @@ class PrayerSettings extends StatefulWidget {
   State<PrayerSettings> createState() => _PrayerSettingsState();
 }
 
-class _PrayerSettingsState extends State<PrayerSettings> {
+class _PrayerSettingsState extends State<PrayerSettings>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<PrayerReminderCubit>().checkAllPermissions();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<PrayerReminderCubit>().checkAllPermissions();
+    }
+  }
   String _detectPreset(Map<Prayer, PrayerReminderMode>? modes) {
     if (modes == null || modes.isEmpty) return "balanced";
 
@@ -1512,7 +1536,7 @@ class _PrayerSettingsState extends State<PrayerSettings> {
             children: [
               _buildCardHeader(
                 icon: FluentIcons.shield_checkmark_24_regular,
-                title: "Device Diagnostics & Permissions",
+                title: l10n.requiredPermissions,
                 themeState: themeState,
                 isDark: isDark,
               ),
@@ -1695,22 +1719,12 @@ class _PrayerSettingsState extends State<PrayerSettings> {
                   const Gap(10),
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: () async {
-                        await context
-                            .read<PrayerReminderCubit>()
-                            .sendTestAlarmNotification();
-                        Fluttertoast.showToast(msg: l10n.testAlarmSent);
-                        if (context.mounted) {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => PrayerAlarmScreen(
-                                prayer: Prayer.fajr,
-                                scheduledTime: DateTime.now(),
-                                notificationId: 99998,
-                              ),
-                            ),
-                          );
-                        }
+                      onPressed: () {
+                        navigateToPrayerAlarmScreen(
+                          Prayer.fajr,
+                          DateTime.now(),
+                          99998,
+                        );
                       },
                       icon: const Icon(
                         Icons.alarm,

@@ -5,7 +5,7 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_cubit.dart";
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_state.dart";
-import "package:al_quran_v3/src/features/quran_script_view/presentation/screens/quran_script_view.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/utils/quran_reader_launcher.dart";
 import "package:al_quran_v3/src/features/surah_info/presentation/widgets/surah_info_header_builder.dart";
 import "package:al_quran_v3/src/features/surah_list/data/models/surah_info_model.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
@@ -48,15 +48,12 @@ class ContinueReadingHeroCard extends StatelessWidget {
               ? "$surahNumber:$ayahNumber"
               : (pageNumber != null ? "$surahNumber:1" : "$surahNumber:1");
 
-          Navigator.push(
+          openQuranReader(
             context,
-            MaterialPageRoute(
-              builder: (context) => QuranScriptView(
-                startKey: "$surahNumber:1",
-                endKey: getEndAyahKeyFromSurahNumber(surahNumber),
-                toScrollKey: toScroll,
-              ),
-            ),
+            startKey: "$surahNumber:1",
+            endKey: getEndAyahKeyFromSurahNumber(surahNumber),
+            toScrollKey: toScroll,
+            initialPage: pageNumber,
           );
         }
 

@@ -1001,7 +1001,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
 
   void _openInMushaf(BuildContext context) {
     final page = _getCurrentMushafPage(context);
-    Navigator.push(
+    Navigator.pushReplacement(
       context,
       MaterialPageRoute(
         builder: (context) => KfgqpcV4LayoutScreen(initialPage: page),

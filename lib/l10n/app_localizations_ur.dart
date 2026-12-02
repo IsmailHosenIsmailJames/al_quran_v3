@@ -2011,4 +2011,37 @@ class AppLocalizationsUr extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'سسٹم الارم کی آواز';
+
+  @override
+  String get customCoordinatesOrAddress => 'حسبِ منشا نقاط / پتہ';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'پتہ تلاش کریں یا عرض بلد اور طول بلد درج کریں';
+
+  @override
+  String get addressOrTownHint => 'پتہ یا شہر کا نام';
+
+  @override
+  String get latitudeRangeLabel => 'عرض بلد (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'طول بلد (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'اختیاری شہر / نام';
+
+  @override
+  String get invalidLatitudeError => 'عرض بلد -90 اور 90 کے درمیان ہونا چاہیے';
+
+  @override
+  String get invalidLongitudeError =>
+      'طول بلد -180 اور 180 کے درمیان ہونا چاہیے';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'کمپاس کی درستگی کم ہے — کیلیبریٹ کرنے کے لیے فون کو 8 کی شکل میں گھمائیں';
+
+  @override
+  String get distanceLabel => 'فاصلہ';
 }

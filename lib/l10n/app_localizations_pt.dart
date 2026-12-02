@@ -2033,4 +2033,37 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Tom de alarme do sistema';
+
+  @override
+  String get customCoordinatesOrAddress =>
+      'Coordenadas personalizadas / Endereço';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Pesquisar um endereço ou inserir latitude e longitude';
+
+  @override
+  String get addressOrTownHint => 'Endereço ou nome da cidade';
+
+  @override
+  String get latitudeRangeLabel => 'Lat (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Lon (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Cidade / rótulo opcional';
+
+  @override
+  String get invalidLatitudeError => 'A latitude deve estar entre -90 e 90';
+
+  @override
+  String get invalidLongitudeError => 'A longitude deve estar entre -180 e 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Baixa precisão da bússola — mova o telemóvel em forma de 8 para calibrar';
+
+  @override
+  String get distanceLabel => 'Distância';
 }

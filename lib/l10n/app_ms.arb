@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Penggera Tepat",
   "exactAlarmPermissionDesc": "Mencetuskan pemberitahuan tepat pada waktu solat",
   "appDefaultTone": "Nada Lalai Aplikasi",
-  "systemAlarmTone": "Nada Penggera Sistem"
+  "systemAlarmTone": "Nada Penggera Sistem",
+  "customCoordinatesOrAddress": "Koordinat Tersuai / Alamat",
+  "customCoordinatesOrAddressDesc": "Cari alamat atau masukkan latitud & longitud",
+  "addressOrTownHint": "Alamat atau nama bandar",
+  "latitudeRangeLabel": "Lat (-90..90)",
+  "longitudeRangeLabel": "Lon (-180..180)",
+  "optionalCityLabelHint": "Bandar / label pilihan",
+  "invalidLatitudeError": "Latitud mestilah antara -90 dan 90",
+  "invalidLongitudeError": "Longitud mestilah antara -180 dan 180",
+  "lowCompassAccuracyCalibration": "Ketepatan kompas rendah — gerakkan telefon bentuk angka 8 untuk menentukur",
+  "distanceLabel": "Jarak"
 }

@@ -43,6 +43,7 @@ import "package:permission_handler/permission_handler.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 class ReminderScheduler {
+  static const String silentAlarmChannelKey = "prayer_alarm_active_silent";
   static SharedPreferences? _sharedPreferences;
 
   static Future<void> init() async {
@@ -181,10 +182,112 @@ class ReminderScheduler {
       }
 
       await syncNotificationChannel();
-      await cancelAllNotifications();
+      await cancelScheduledNotifications();
       await _scheduleNotifications(locationState, reminderState, now);
     } catch (e) {
       log("Error scheduling prayer notifications: $e");
+    }
+  }
+
+  /// Rotates both gentle notification and full-screen alarm channels so Android 8+
+  /// picks up updated custom/preset ringtones immediately, while deleting older
+  /// dynamic channels from OS Notification Settings.
+  static Future<void> rotateNotificationChannels(String typeTag) async {
+    final oldNotifKey = getNotificationChannelKey();
+    final oldAlarmKey = getAlarmChannelKey();
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final newNotifKey = "prayer_reminder_${typeTag}_$ts";
+    final newAlarmKey = "prayer_alarm_${typeTag}_$ts";
+
+    await setNotificationChannelKey(newNotifKey);
+    await setAlarmChannelKey(newAlarmKey);
+
+    // Clean up old dynamically rotated channels so Settings doesn't accumulate duplicates
+    if (oldNotifKey != "prayer_reminder_notif_v1" &&
+        oldNotifKey != newNotifKey) {
+      await RingtoneService.deleteNotificationChannel(oldNotifKey);
+    }
+    if (oldAlarmKey != "prayer_alarm_channel_v1" && oldAlarmKey != newAlarmKey) {
+      await RingtoneService.deleteNotificationChannel(oldAlarmKey);
+    }
+
+    await syncNotificationChannel();
+  }
+
+  /// Replaces a ringing full-screen alarm notification with a silent ongoing
+  /// notification on the same [id] once the Flutter alarm screen takes over
+  /// audio playback, preventing double overlapping audio.
+  static Future<void> replaceWithSilentOngoingAlarmNotification({
+    required int id,
+    required Prayer prayer,
+    required DateTime scheduledTime,
+  }) async {
+    try {
+      await init();
+      final locale = (await LanguageCubit.getInitialLocale()).locale;
+      final l10n = appLocalizationsFromLocale(locale);
+      final prayerTitle = getPrayerNameWithSomeDetails(prayer, l10n);
+
+      await AwesomeNotifications().cancel(id);
+      await AwesomeNotifications().setChannel(
+        NotificationChannel(
+          channelKey: silentAlarmChannelKey,
+          channelName: "Prayer Alarms (Active)",
+          channelDescription:
+              "Ongoing controls while full-screen alarm is ringing",
+          playSound: false,
+          onlyAlertOnce: true,
+          importance: NotificationImportance.High,
+          defaultPrivacy: NotificationPrivacy.Public,
+          criticalAlerts: true,
+          enableVibration: false,
+          enableLights: true,
+        ),
+        forceUpdate: true,
+      );
+      if (!kIsWeb && Platform.isAndroid) {
+        await RingtoneService.createOrUpdateNotificationChannel(
+          channelKey: silentAlarmChannelKey,
+          channelName: "Prayer Alarms (Active)",
+          isAlarm: true,
+          playSound: false,
+        );
+      }
+
+      await AwesomeNotifications().createNotification(
+        content: NotificationContent(
+          id: id,
+          channelKey: silentAlarmChannelKey,
+          title:
+              "${getPrayerGroupName(prayer, l10n)} - $prayerTitle",
+          body: DateFormat.jm(locale.languageCode).format(scheduledTime),
+          category: NotificationCategory.Alarm,
+          notificationLayout: NotificationLayout.Default,
+          wakeUpScreen: true,
+          fullScreenIntent: false,
+          autoDismissible: false,
+          payload: {
+            "type": "alarm",
+            "prayer": prayer.name,
+            "time": scheduledTime.toIso8601String(),
+            "silent_ongoing": "true",
+          },
+        ),
+        actionButtons: [
+          NotificationActionButton(
+            key: "DISMISS",
+            label: l10n.stopAlarm,
+            actionType: ActionType.DismissAction,
+          ),
+          NotificationActionButton(
+            key: "SNOOZE",
+            label: "${l10n.snooze} (10m)",
+            actionType: ActionType.SilentAction,
+          ),
+        ],
+      );
+    } catch (e) {
+      log("Error posting silent ongoing alarm notification: $e");
     }
   }
 
@@ -248,12 +351,12 @@ class ReminderScheduler {
                 ? [
                     NotificationActionButton(
                       key: "DISMISS",
-                      label: "Stop Alarm",
+                      label: appLocalizations.stopAlarm,
                       actionType: ActionType.DismissAction,
                     ),
                     NotificationActionButton(
                       key: "SNOOZE",
-                      label: "Snooze (10m)",
+                      label: "${appLocalizations.snooze} (10m)",
                       actionType: ActionType.SilentAction,
                     ),
                   ]
@@ -282,18 +385,22 @@ class ReminderScheduler {
     Prayer prayer, {
     int minutes = 10,
   }) async {
+    await init();
     final now = DateTime.now();
     final snoozeTime = now.add(Duration(minutes: minutes));
     final localTimeZone = await AwesomeNotifications()
         .getLocalTimeZoneIdentifier();
     final alarmChannelKey = getAlarmChannelKey();
+    final locale = (await LanguageCubit.getInitialLocale()).locale;
+    final l10n = appLocalizationsFromLocale(locale);
+    final prayerLabel = getPrayerNameWithSomeDetails(prayer, l10n);
 
     await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: _notificationId(prayer, snoozeTime) + 500000,
         channelKey: alarmChannelKey,
-        title: "⏰ Snoozed: ${prayer.name.capitalize()}",
-        body: "Prayer time reminder",
+        title: "⏰ ${l10n.snooze}: $prayerLabel",
+        body: DateFormat.jm(locale.languageCode).format(snoozeTime),
         category: NotificationCategory.Alarm,
         notificationLayout: NotificationLayout.Default,
         wakeUpScreen: true,
@@ -309,12 +416,12 @@ class ReminderScheduler {
       actionButtons: [
         NotificationActionButton(
           key: "DISMISS",
-          label: "Stop Alarm",
+          label: l10n.stopAlarm,
           actionType: ActionType.DismissAction,
         ),
         NotificationActionButton(
           key: "SNOOZE",
-          label: "Snooze (10m)",
+          label: "${l10n.snooze} (${minutes}m)",
           actionType: ActionType.SilentAction,
         ),
       ],
@@ -338,20 +445,22 @@ class ReminderScheduler {
     await syncNotificationChannel();
     final channelKey = getNotificationChannelKey();
     final title = getSelectedRingtoneTitle() ?? "notification_sound.wav";
+    final locale = (await LanguageCubit.getInitialLocale()).locale;
+    final l10n = appLocalizationsFromLocale(locale);
 
     await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: 99999,
         channelKey: channelKey,
-        title: "🕌 Prayer Reminder Test",
-        body: "Testing sound: $title",
+        title: "🕌 ${l10n.testNotification}",
+        body: title,
         category: NotificationCategory.Reminder,
         notificationLayout: NotificationLayout.Default,
         wakeUpScreen: true,
         autoDismissible: true,
         payload: {
           "type": "notification",
-          "prayer": "Fajr",
+          "prayer": Prayer.fajr.name,
           "time": DateTime.now().toIso8601String(),
         },
       ),
@@ -362,13 +471,15 @@ class ReminderScheduler {
     await syncNotificationChannel();
     final alarmChannelKey = getAlarmChannelKey();
     final title = getSelectedRingtoneTitle() ?? "notification_sound.wav";
+    final locale = (await LanguageCubit.getInitialLocale()).locale;
+    final l10n = appLocalizationsFromLocale(locale);
 
     await AwesomeNotifications().createNotification(
       content: NotificationContent(
         id: 99998,
         channelKey: alarmChannelKey,
-        title: "⏰ Full-Screen Prayer Alarm Test",
-        body: "Testing alarm sound: $title",
+        title: "⏰ ${l10n.testAlarm}",
+        body: title,
         category: NotificationCategory.Alarm,
         notificationLayout: NotificationLayout.Default,
         wakeUpScreen: true,
@@ -376,7 +487,7 @@ class ReminderScheduler {
         autoDismissible: false,
         payload: {
           "type": "alarm",
-          "prayer": "Fajr",
+          "prayer": Prayer.fajr.name,
           "time": DateTime.now().toIso8601String(),
           "isTest": "true",
         },
@@ -384,12 +495,12 @@ class ReminderScheduler {
       actionButtons: [
         NotificationActionButton(
           key: "DISMISS",
-          label: "Stop Alarm",
+          label: l10n.stopAlarm,
           actionType: ActionType.DismissAction,
         ),
         NotificationActionButton(
           key: "SNOOZE",
-          label: "Snooze (10m)",
+          label: "${l10n.snooze} (10m)",
           actionType: ActionType.SilentAction,
         ),
       ],
@@ -508,6 +619,12 @@ class ReminderScheduler {
   ) {
     List<Map<Prayer, DateTime?>> prayerTimes = [];
     final reminderTimeAdjustment = getReminderTimeAdjustment();
+    final methodEnum =
+        locationState.calculationMethod?.method ??
+        CalculationMethodEnum.muslimWorldLeague;
+    final calcParams = CalculationMethodParameters.fromEnum(methodEnum)
+      ..madhab = locationState.madhab ?? Madhab.shafi;
+
     for (int i = 0; i < 7; i++) {
       final prayer = PrayerTimes(
         date: now.add(Duration(days: i)),
@@ -515,10 +632,7 @@ class ReminderScheduler {
           locationState.latLon!.latitude,
           locationState.latLon!.longitude,
         ),
-        calculationParameters:
-            (locationState.calculationMethod ??
-                  CalculationMethodParameters.muslimWorldLeague())
-              ..madhab = locationState.madhab ?? Madhab.shafi,
+        calculationParameters: calcParams,
       );
       Map<Prayer, DateTime?> prayerTimesToday = {};
       for (Prayer prayerName in Prayer.values) {
@@ -535,6 +649,11 @@ class ReminderScheduler {
       prayerTimes.add(prayerTimesToday);
     }
     return prayerTimes;
+  }
+
+  static Future<void> cancelScheduledNotifications() async {
+    log("Cancelling scheduled notifications");
+    await AwesomeNotifications().cancelAllSchedules();
   }
 
   static Future<void> cancelAllNotifications() async {
@@ -678,10 +797,13 @@ class ReminderScheduler {
     for (Prayer prayer in Prayer.values) {
       if (prayer == Prayer.fajr) {
         await setPrayerReminderMode(prayer, PrayerReminderMode.alarm);
-      } else if (prayer == Prayer.sunrise || prayer == Prayer.sunset) {
-        await setPrayerReminderMode(prayer, PrayerReminderMode.off);
-      } else {
+      } else if (prayer == Prayer.dhuhr ||
+          prayer == Prayer.asr ||
+          prayer == Prayer.maghrib ||
+          prayer == Prayer.isha) {
         await setPrayerReminderMode(prayer, PrayerReminderMode.notification);
+      } else {
+        await setPrayerReminderMode(prayer, PrayerReminderMode.off);
       }
     }
   }

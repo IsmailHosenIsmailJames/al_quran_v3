@@ -2030,4 +2030,39 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Systemalarm-Ton';
+
+  @override
+  String get customCoordinatesOrAddress =>
+      'Benutzerdefinierte Koordinaten / Adresse';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Adresse suchen oder Breiten- und Längengrad eingeben';
+
+  @override
+  String get addressOrTownHint => 'Adresse oder Ortsname';
+
+  @override
+  String get latitudeRangeLabel => 'Breite (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Länge (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Optionale Stadt / Bezeichnung';
+
+  @override
+  String get invalidLatitudeError =>
+      'Der Breitengrad muss zwischen -90 und 90 liegen';
+
+  @override
+  String get invalidLongitudeError =>
+      'Der Längengrad muss zwischen -180 und 180 liegen';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Geringe Kompassgenauigkeit — Telefon in einer 8er-Bewegung kalibrieren';
+
+  @override
+  String get distanceLabel => 'Entfernung';
 }

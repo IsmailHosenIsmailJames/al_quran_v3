@@ -1,13 +1,14 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
-import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
+import "package:material_ui/material_ui.dart";
 
 /// Floating bottom navigation bar for the Mushaf reader view.
-class MushafBottomBar extends StatelessWidget {
+class MushafBottomBar extends StatefulWidget {
   final int currentPage;
   final bool isUiVisible;
   final ValueChanged<int> onPageChanged;
@@ -26,10 +27,37 @@ class MushafBottomBar extends StatelessWidget {
   });
 
   @override
+  State<MushafBottomBar> createState() => _MushafBottomBarState();
+}
+
+class _MushafBottomBarState extends State<MushafBottomBar> {
+  int? _draggingPage;
+
+  String _localizedOrAscii(BuildContext context, int value) {
+    try {
+      return localizedNumber(context, value);
+    } catch (_) {
+      return value.toString();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MushafBottomBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentPage != widget.currentPage) {
+      _draggingPage = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final themeState = context.watch<ThemeCubit>().state;
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final l10n = AppLocalizations.of(context);
+    final int displayedPage = (_draggingPage ?? widget.currentPage).clamp(
+      1,
+      MushafPageHelper.totalPages,
+    );
 
     return AnimatedCrossFade(
       firstChild: Container(
@@ -59,11 +87,11 @@ class MushafBottomBar extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Slider scrubber
+              // RTL Slider scrubber matching Arabic Mushaf page turn direction
               Row(
                 children: [
                   Text(
-                    "1",
+                    _localizedOrAscii(context, MushafPageHelper.totalPages),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -73,34 +101,45 @@ class MushafBottomBar extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: themeState.primary,
-                        inactiveTrackColor: themeState.primary.withValues(
-                          alpha: isDark ? 0.2 : 0.15,
+                    child: Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          activeTrackColor: themeState.primary,
+                          inactiveTrackColor: themeState.primary.withValues(
+                            alpha: isDark ? 0.2 : 0.15,
+                          ),
+                          thumbColor: themeState.primary,
+                          overlayColor: themeState.primary.withValues(
+                            alpha: 0.1,
+                          ),
+                          trackHeight: 3.5,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 7,
+                          ),
                         ),
-                        thumbColor: themeState.primary,
-                        overlayColor: themeState.primary.withValues(alpha: 0.1),
-                        trackHeight: 3.5,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 7,
+                        child: Slider(
+                          value: displayedPage.toDouble(),
+                          min: 1.0,
+                          max: MushafPageHelper.totalPages.toDouble(),
+                          onChanged: (val) {
+                            setState(() {
+                              _draggingPage = val.round();
+                            });
+                          },
+                          onChangeEnd: (val) {
+                            final target = val.round();
+                            setState(() {
+                              _draggingPage = null;
+                            });
+                            widget.onPageChanged(target);
+                          },
                         ),
-                      ),
-                      child: Slider(
-                        value: currentPage.toDouble().clamp(
-                          1.0,
-                          MushafPageHelper.totalPages.toDouble(),
-                        ),
-                        min: 1.0,
-                        max: MushafPageHelper.totalPages.toDouble(),
-                        onChanged: (val) {
-                          onPageChanged(val.round());
-                        },
                       ),
                     ),
                   ),
                   Text(
-                    "${MushafPageHelper.totalPages}",
+                    _localizedOrAscii(context, 1),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -117,46 +156,52 @@ class MushafBottomBar extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   // Next Page in Arabic Mushaf (turns to higher page number)
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
+                  Flexible(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        side: BorderSide(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.1)
+                              : Colors.grey.shade300,
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                      onPressed:
+                          widget.currentPage < MushafPageHelper.totalPages
+                          ? widget.onNextPage
+                          : null,
+                      icon: const Icon(
+                        FluentIcons.chevron_left_20_filled,
+                        size: 16,
                       ),
-                      side: BorderSide(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.1)
-                            : Colors.grey.shade300,
-                      ),
-                    ),
-                    onPressed: currentPage < MushafPageHelper.totalPages
-                        ? onNextPage
-                        : null,
-                    icon: const Icon(
-                      FluentIcons.chevron_left_20_filled,
-                      size: 16,
-                    ),
-                    label: Text(
-                      l10n.next,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? Colors.grey.shade200
-                            : Colors.grey.shade800,
+                      label: Text(
+                        l10n.next,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? Colors.grey.shade200
+                              : Colors.grey.shade800,
+                        ),
                       ),
                     ),
                   ),
+                  const Gap(6),
                   // Current Page Badge
                   InkWell(
-                    onTap: onJumpPressed,
+                    onTap: widget.onJumpPressed,
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
+                        horizontal: 12,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
@@ -180,7 +225,7 @@ class MushafBottomBar extends StatelessWidget {
                           ),
                           const Gap(6),
                           Text(
-                            "${l10n.page} $currentPage",
+                            "${l10n.page} ${_localizedOrAscii(context, displayedPage)}",
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.bold,
@@ -191,36 +236,43 @@ class MushafBottomBar extends StatelessWidget {
                       ),
                     ),
                   ),
+                  const Gap(6),
                   // Previous Page in Arabic Mushaf (turns to lower page number)
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
+                  Flexible(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        side: BorderSide(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.1)
+                              : Colors.grey.shade300,
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                      onPressed: widget.currentPage > 1
+                          ? widget.onPrevPage
+                          : null,
+                      label: Text(
+                        l10n.previous,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? Colors.grey.shade200
+                              : Colors.grey.shade800,
+                        ),
                       ),
-                      side: BorderSide(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.1)
-                            : Colors.grey.shade300,
+                      icon: const Icon(
+                        FluentIcons.chevron_right_20_filled,
+                        size: 16,
                       ),
-                    ),
-                    onPressed: currentPage > 1 ? onPrevPage : null,
-                    label: Text(
-                      l10n.previous,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? Colors.grey.shade200
-                            : Colors.grey.shade800,
-                      ),
-                    ),
-                    icon: const Icon(
-                      FluentIcons.chevron_right_20_filled,
-                      size: 16,
                     ),
                   ),
                 ],
@@ -230,7 +282,7 @@ class MushafBottomBar extends StatelessWidget {
         ),
       ),
       secondChild: const SizedBox.shrink(),
-      crossFadeState: isUiVisible
+      crossFadeState: widget.isUiVisible
           ? CrossFadeState.showFirst
           : CrossFadeState.showSecond,
       duration: const Duration(milliseconds: 200),

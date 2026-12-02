@@ -84,7 +84,7 @@ class PrayerWidgetService {
       String locationName =
           locationNameOverride ??
           prefs.getString("user_location_name") ??
-          "Prayer Times";
+          l10n.prayerTimes;
       if (locationName.contains(",")) {
         locationName = locationName.split(",").first.trim();
       }
@@ -96,8 +96,8 @@ class PrayerWidgetService {
       final hours = durationUntil.inHours;
       final minutes = durationUntil.inMinutes % 60;
       final countdownText = hours > 0
-          ? "In ${hours}h ${minutes}m"
-          : "In ${minutes}m";
+          ? "${hours}h ${minutes}m"
+          : "${minutes}m";
 
       // 5-Prayer times today
       final fajrTime = timeFormatter.format(ptToday.fajr.toLocal());
@@ -218,7 +218,7 @@ class PrayerWidgetService {
           "asr": l10n.asr,
           "maghrib": l10n.maghrib,
           "isha": l10n.isha,
-          "next": "Next",
+          "next": l10n.next,
         },
       };
 

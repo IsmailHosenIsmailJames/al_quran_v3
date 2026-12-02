@@ -2035,4 +2035,39 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Tono sveglia di sistema';
+
+  @override
+  String get customCoordinatesOrAddress =>
+      'Coordinate personalizzate / Indirizzo';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Cerca un indirizzo o inserisci latitudine e longitudine';
+
+  @override
+  String get addressOrTownHint => 'Indirizzo o nome della città';
+
+  @override
+  String get latitudeRangeLabel => 'Lat (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Lon (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Città / etichetta opzionale';
+
+  @override
+  String get invalidLatitudeError =>
+      'La latitudine deve essere compresa tra -90 e 90';
+
+  @override
+  String get invalidLongitudeError =>
+      'La longitudine deve essere compresa tra -180 e 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Precisione bussola bassa — muovi il telefono a forma di 8 per calibrare';
+
+  @override
+  String get distanceLabel => 'Distanza';
 }

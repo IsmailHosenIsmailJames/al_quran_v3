@@ -1,6 +1,7 @@
 import "package:adhan_dart/adhan_dart.dart";
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
@@ -18,22 +19,54 @@ class PrayerTimesCalenderView extends StatefulWidget {
 }
 
 class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
+  static const double _rowHeight = 56.0;
+  static const double _dateColWidth = 124.0;
+  static const double _prayerColWidth = 92.0;
+
   late DateTime _selectedMonth;
-  late final ScrollController _horizontalController;
+  late final ScrollController _headerHScroll;
+  late final ScrollController _bodyHScroll;
   late final ScrollController _verticalController;
+  bool _isSyncingScroll = false;
 
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _selectedMonth = DateTime(now.year, now.month, 1);
-    _horizontalController = ScrollController();
+    _headerHScroll = ScrollController()..addListener(_syncFromHeader);
+    _bodyHScroll = ScrollController()..addListener(_syncFromBody);
     _verticalController = ScrollController();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _verticalController.hasClients) {
+        final targetOffset = ((now.day - 1) * _rowHeight).clamp(
+          0.0,
+          _verticalController.position.maxScrollExtent,
+        );
+        _verticalController.jumpTo(targetOffset);
+      }
+    });
+  }
+
+  void _syncFromHeader() {
+    if (_isSyncingScroll || !_bodyHScroll.hasClients) return;
+    _isSyncingScroll = true;
+    _bodyHScroll.jumpTo(_headerHScroll.offset);
+    _isSyncingScroll = false;
+  }
+
+  void _syncFromBody() {
+    if (_isSyncingScroll || !_headerHScroll.hasClients) return;
+    _isSyncingScroll = true;
+    _headerHScroll.jumpTo(_bodyHScroll.offset);
+    _isSyncingScroll = false;
   }
 
   @override
   void dispose() {
-    _horizontalController.dispose();
+    _headerHScroll.dispose();
+    _bodyHScroll.dispose();
     _verticalController.dispose();
     super.dispose();
   }
@@ -65,7 +98,10 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_verticalController.hasClients) {
-        final targetOffset = (now.day - 1) * 58.0;
+        final targetOffset = ((now.day - 1) * _rowHeight).clamp(
+          0.0,
+          _verticalController.position.maxScrollExtent,
+        );
         _verticalController.animateTo(
           targetOffset,
           duration: const Duration(milliseconds: 400),
@@ -201,73 +237,97 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
                       ),
                     ],
                   ),
-                  child: Scrollbar(
-                    controller: _horizontalController,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _horizontalController,
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: 710,
-                        child: Column(
+                  child: Column(
+                    children: [
+                      // Frozen Top Header: Sticky Date Header + Horizontally Synced Prayer Headers
+                      Container(
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF242424)
+                              : const Color(0xFFF3F5F7),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : Colors.grey.shade300,
+                            ),
+                          ),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Row(
                           children: [
-                            // Column Headers
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
-                              ),
+                              width: _dateColWidth,
+                              padding: const EdgeInsets.only(left: 12, right: 6),
                               decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF242424)
-                                    : const Color(0xFFF3F5F7),
                                 border: Border(
-                                  bottom: BorderSide(
+                                  right: BorderSide(
                                     color: isDark
                                         ? Colors.white.withValues(alpha: 0.08)
                                         : Colors.grey.shade300,
                                   ),
                                 ),
                               ),
-                              child: Row(
-                                children: [
-                                  _buildHeaderCell(
-                                    l10n.dateAndHijri,
-                                    130,
-                                    isDark,
-                                    themeState,
-                                  ),
-                                  ...prayers.map(
-                                    (prayer) => _buildHeaderCell(
-                                      _getPrayerName(prayer, l10n),
-                                      92,
-                                      isDark,
-                                      themeState,
-                                    ),
-                                  ),
-                                ],
+                              child: Text(
+                                l10n.dateAndHijri,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark
+                                      ? Colors.white
+                                      : Colors.grey.shade900,
+                                ),
                               ),
                             ),
-
-                            // Days Rows
                             Expanded(
-                              child: Scrollbar(
-                                controller: _verticalController,
-                                child: ListView.builder(
-                                  controller: _verticalController,
-                                  itemCount: daysInMonth,
-                                  itemBuilder: (context, index) {
+                              child: SingleChildScrollView(
+                                controller: _headerHScroll,
+                                scrollDirection: Axis.horizontal,
+                                physics: const ClampingScrollPhysics(),
+                                child: Row(
+                                  children: prayers
+                                      .map(
+                                        (prayer) => _buildHeaderCell(
+                                          _getPrayerName(prayer, l10n),
+                                          _prayerColWidth,
+                                          isDark,
+                                          themeState,
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Body: Vertically Scrollable Rows with Sticky Date Column on Left
+                      Expanded(
+                        child: Scrollbar(
+                          controller: _verticalController,
+                          child: SingleChildScrollView(
+                            controller: _verticalController,
+                            child: Builder(
+                              builder: (context) {
+                                final timeFormatter = DateFormat.jm(
+                                  l10n.localeName,
+                                );
+                                final gregorianFormatter = DateFormat(
+                                  "d EEE",
+                                  l10n.localeName,
+                                );
+                                final dayPrayerList = List.generate(
+                                  daysInMonth,
+                                  (index) {
                                     final date = DateTime(
                                       _selectedMonth.year,
                                       _selectedMonth.month,
                                       index + 1,
                                     );
-                                    final isToday =
-                                        date.year == today.year &&
-                                        date.month == today.month &&
-                                        date.day == today.day;
-
-                                    final dailyPrayerTimes = PrayerTimes(
+                                    return PrayerTimes(
                                       date: date,
                                       coordinates:
                                           widget.prayerTimes.coordinates,
@@ -275,58 +335,88 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
                                           .prayerTimes
                                           .calculationParameters,
                                     );
+                                  },
+                                );
 
-                                    final hijri = HijriCalendar.fromDate(date);
-                                    final gregorianStr = DateFormat(
-                                      "d EEE",
-                                      l10n.localeName,
-                                    ).format(date);
-                                    final hijriStr =
-                                        "${hijri.hDay} ${hijri.shortMonthName}";
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // Sticky Left Column (Gregorian + Hijri Date)
+                                    SizedBox(
+                                      width: _dateColWidth,
+                                      child: Column(
+                                        children: List.generate(daysInMonth, (
+                                          index,
+                                        ) {
+                                          final date = DateTime(
+                                            _selectedMonth.year,
+                                            _selectedMonth.month,
+                                            index + 1,
+                                          );
+                                          final isToday =
+                                              date.year == today.year &&
+                                              date.month == today.month &&
+                                              date.day == today.day;
+                                          final hijri = HijriCalendar.fromDate(
+                                            date,
+                                          );
+                                          final gregorianStr =
+                                              gregorianFormatter.format(date);
+                                          final hijriStr =
+                                              "${localizedNumber(context, hijri.hDay)} ${hijri.shortMonthName}";
 
-                                    return Container(
-                                      height: 56,
-                                      decoration: BoxDecoration(
-                                        color: isToday
-                                            ? themeState.primary.withValues(
-                                                alpha: isDark ? 0.18 : 0.08,
-                                              )
-                                            : (index.isEven
-                                                  ? (isDark
-                                                        ? Colors.transparent
-                                                        : Colors.white)
-                                                  : (isDark
-                                                        ? Colors.white
-                                                              .withValues(
-                                                                alpha: 0.02,
-                                                              )
-                                                        : const Color(
-                                                            0xFFFAFBFC,
-                                                          ))),
-                                        border: Border(
-                                          left: isToday
-                                              ? BorderSide(
-                                                  color: themeState.primary,
-                                                  width: 3.5,
-                                                )
-                                              : BorderSide.none,
-                                          bottom: BorderSide(
-                                            color: isDark
-                                                ? Colors.white.withValues(
-                                                    alpha: 0.04,
-                                                  )
-                                                : Colors.grey.shade100,
-                                          ),
-                                        ),
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          // Date Cell
-                                          SizedBox(
-                                            width: 130,
+                                          return Container(
+                                            height: _rowHeight,
+                                            padding: const EdgeInsets.only(
+                                              left: 12,
+                                              right: 6,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: isToday
+                                                  ? themeState.primary
+                                                        .withValues(
+                                                          alpha: isDark
+                                                              ? 0.18
+                                                              : 0.08,
+                                                        )
+                                                  : (index.isEven
+                                                        ? (isDark
+                                                              ? Colors
+                                                                    .transparent
+                                                              : Colors.white)
+                                                        : (isDark
+                                                              ? Colors.white
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.02,
+                                                                    )
+                                                              : const Color(
+                                                                  0xFFFAFBFC,
+                                                                ))),
+                                              border: Border(
+                                                left: isToday
+                                                    ? BorderSide(
+                                                        color:
+                                                            themeState.primary,
+                                                        width: 3.5,
+                                                      )
+                                                    : BorderSide.none,
+                                                right: BorderSide(
+                                                  color: isDark
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.08,
+                                                        )
+                                                      : Colors.grey.shade200,
+                                                ),
+                                                bottom: BorderSide(
+                                                  color: isDark
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.04,
+                                                        )
+                                                      : Colors.grey.shade100,
+                                                ),
+                                              ),
+                                            ),
                                             child: Column(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
@@ -335,29 +425,36 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
                                               children: [
                                                 Row(
                                                   children: [
-                                                    Text(
-                                                      gregorianStr,
-                                                      style: TextStyle(
-                                                        fontSize: 13,
-                                                        fontWeight: isToday
-                                                            ? FontWeight.bold
-                                                            : FontWeight.w600,
-                                                        color: isToday
-                                                            ? themeState.primary
-                                                            : (isDark
-                                                                  ? Colors.white
-                                                                  : Colors
-                                                                        .grey
-                                                                        .shade900),
+                                                    Flexible(
+                                                      child: Text(
+                                                        gregorianStr,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 12.5,
+                                                          fontWeight: isToday
+                                                              ? FontWeight.bold
+                                                              : FontWeight.w600,
+                                                          color: isToday
+                                                              ? themeState
+                                                                    .primary
+                                                              : (isDark
+                                                                    ? Colors
+                                                                          .white
+                                                                    : Colors
+                                                                          .grey
+                                                                          .shade900),
+                                                        ),
                                                       ),
                                                     ),
                                                     if (isToday) ...[
-                                                      const Gap(5),
+                                                      const Gap(4),
                                                       Container(
                                                         padding:
                                                             const EdgeInsets.symmetric(
-                                                              horizontal: 5,
-                                                              vertical: 1.5,
+                                                              horizontal: 4,
+                                                              vertical: 1,
                                                             ),
                                                         decoration: BoxDecoration(
                                                           color: themeState
@@ -372,7 +469,7 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
                                                               .toUpperCase(),
                                                           style:
                                                               const TextStyle(
-                                                                fontSize: 8,
+                                                                fontSize: 7.5,
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .bold,
@@ -387,6 +484,9 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
                                                 const Gap(1),
                                                 Text(
                                                   hijriStr,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontSize: 10.5,
                                                     color: isDark
@@ -396,53 +496,137 @@ class _PrayerTimesCalenderViewState extends State<PrayerTimesCalenderView> {
                                                 ),
                                               ],
                                             ),
-                                          ),
+                                          );
+                                        }),
+                                      ),
+                                    ),
 
-                                          // Prayer Times Cells
-                                          ...prayers.map((prayer) {
-                                            final time = dailyPrayerTimes
-                                                .timeForPrayer(prayer);
-                                            final timeStr = time != null
-                                                ? DateFormat.jm(
-                                                    l10n.localeName,
-                                                  ).format(time.toLocal())
-                                                : "--";
+                                    // Horizontally Scrollable Prayer Columns
+                                    Expanded(
+                                      child: Scrollbar(
+                                        controller: _bodyHScroll,
+                                        thumbVisibility: true,
+                                        child: SingleChildScrollView(
+                                          controller: _bodyHScroll,
+                                          scrollDirection: Axis.horizontal,
+                                          physics:
+                                              const ClampingScrollPhysics(),
+                                          child: Column(
+                                            children: List.generate(
+                                              daysInMonth,
+                                              (index) {
+                                                final date = DateTime(
+                                                  _selectedMonth.year,
+                                                  _selectedMonth.month,
+                                                  index + 1,
+                                                );
+                                                final isToday =
+                                                    date.year == today.year &&
+                                                    date.month == today.month &&
+                                                    date.day == today.day;
+                                                final dailyPrayerTimes =
+                                                    dayPrayerList[index];
 
-                                            return SizedBox(
-                                              width: 92,
-                                              child: Center(
-                                                child: Text(
-                                                  timeStr,
-                                                  style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: isToday
-                                                        ? FontWeight.bold
-                                                        : FontWeight.w500,
+                                                return Container(
+                                                  height: _rowHeight,
+                                                  decoration: BoxDecoration(
                                                     color: isToday
                                                         ? themeState.primary
-                                                        : (isDark
-                                                              ? Colors
-                                                                    .grey
-                                                                    .shade200
-                                                              : Colors
-                                                                    .grey
-                                                                    .shade800),
+                                                              .withValues(
+                                                                alpha: isDark
+                                                                    ? 0.18
+                                                                    : 0.08,
+                                                              )
+                                                        : (index.isEven
+                                                              ? (isDark
+                                                                    ? Colors
+                                                                          .transparent
+                                                                    : Colors
+                                                                          .white)
+                                                              : (isDark
+                                                                    ? Colors
+                                                                          .white
+                                                                          .withValues(
+                                                                            alpha:
+                                                                                0.02,
+                                                                          )
+                                                                    : const Color(
+                                                                        0xFFFAFBFC,
+                                                                      ))),
+                                                    border: Border(
+                                                      bottom: BorderSide(
+                                                        color: isDark
+                                                            ? Colors.white
+                                                                  .withValues(
+                                                                    alpha: 0.04,
+                                                                  )
+                                                            : Colors
+                                                                  .grey
+                                                                  .shade100,
+                                                      ),
+                                                    ),
                                                   ),
-                                                ),
-                                              ),
-                                            );
-                                          }),
-                                        ],
+                                                  child: Row(
+                                                    children: prayers.map((
+                                                      prayer,
+                                                    ) {
+                                                      final time =
+                                                          dailyPrayerTimes
+                                                              .timeForPrayer(
+                                                                prayer,
+                                                              );
+                                                      final timeStr =
+                                                          time != null
+                                                          ? timeFormatter
+                                                                .format(
+                                                                  time.toLocal(),
+                                                                )
+                                                          : "--";
+
+                                                      return SizedBox(
+                                                        width: _prayerColWidth,
+                                                        child: Center(
+                                                          child: Text(
+                                                            timeStr,
+                                                            style: TextStyle(
+                                                              fontSize: 12.5,
+                                                              fontWeight:
+                                                                  isToday
+                                                                  ? FontWeight
+                                                                        .bold
+                                                                  : FontWeight
+                                                                        .w500,
+                                                              color: isToday
+                                                                  ? themeState
+                                                                        .primary
+                                                                  : (isDark
+                                                                        ? Colors
+                                                                              .grey
+                                                                              .shade200
+                                                                        : Colors
+                                                                              .grey
+                                                                              .shade800),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }).toList(),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    );
-                                  },
-                                ),
-                              ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),

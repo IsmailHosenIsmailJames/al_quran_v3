@@ -859,5 +859,15 @@
   "exactAlarmPermission": "ਸਹੀ ਅਲਾਰਮ",
   "exactAlarmPermissionDesc": "ਨਮਾਜ਼ ਦੇ ਸਮੇਂ ਸਹੀ ਸੂਚਨਾਵਾਂ ਭੇਜਦਾ ਹੈ",
   "appDefaultTone": "ਐਪ ਡਿਫੌਲਟ ਟੋਨ",
-  "systemAlarmTone": "ਸਿਸਟਮ ਅਲਾਰਮ ਟੋਨ"
+  "systemAlarmTone": "ਸਿਸਟਮ ਅਲਾਰਮ ਟੋਨ",
+  "customCoordinatesOrAddress": "ਕਸਟਮ ਕੋਆਰਡੀਨੇਟ / ਪਤਾ",
+  "customCoordinatesOrAddressDesc": "ਪਤਾ ਖੋਜੋ ਜਾਂ ਅਕਸ਼ਾਂਸ਼ ਅਤੇ ਦੇਸ਼ਾਂਤਰ ਦਰਜ ਕਰੋ",
+  "addressOrTownHint": "ਪਤਾ ਜਾਂ ਸ਼ਹਿਰ ਦਾ ਨਾਮ",
+  "latitudeRangeLabel": "ਅਕਸ਼ਾਂਸ਼ (-90..90)",
+  "longitudeRangeLabel": "ਦੇਸ਼ਾਂਤਰ (-180..180)",
+  "optionalCityLabelHint": "ਵਿਕਲਪਿਕ ਸ਼ਹਿਰ / ਲੇਬਲ",
+  "invalidLatitudeError": "ਅਕਸ਼ਾਂਸ਼ -90 ਤੋਂ 90 ਦੇ ਵਿਚਕਾਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ",
+  "invalidLongitudeError": "ਦੇਸ਼ਾਂਤਰ -180 ਤੋਂ 180 ਦੇ ਵਿਚਕਾਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ",
+  "lowCompassAccuracyCalibration": "ਕੰਪਾਸ ਦੀ ਸ਼ੁੱਧਤਾ ਘੱਟ ਹੈ — ਕੈਲੀਬ੍ਰੇਟ ਕਰਨ ਲਈ ਫ਼ੋਨ ਨੂੰ 8 ਦੇ ਆਕਾਰ ਵਿੱਚ ਘੁਮਾਓ",
+  "distanceLabel": "ਦੂਰੀ"
 }

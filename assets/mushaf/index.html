@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mushaf</title>
+  <style>
+    /* ── Bismillah font ── */
+    @font-face {
+      font-family: 'Bismillah';
+      src: url('fonts/bismillah.woff2') format('woff2');
+      font-display: swap;
+    }
+
+    /* ── Surah header font ── */
+    @font-face {
+      font-family: 'SurahHeader';
+      src: url('fonts/NeoHeader_COLOR-Regular.woff2') format('woff2');
+      font-display: swap;
+    }
+
+    :root {
+      --bg-color: #ffffff;
+      --text-color: #1a1200;
+      --highlight-bg: rgba(33, 150, 243, 0.25);
+      --active-bg: rgba(0, 120, 215, 0.15);
+      --font-scale: 1;
+    }
+
+    body[data-theme="white"] {
+      --bg-color: #ffffff;
+    }
+
+    body[data-theme="paper"] {
+      --bg-color: #faf6ec;
+    }
+
+    body[data-theme="sepia"] {
+      --bg-color: #f3e8d2;
+    }
+
+    body[data-theme="dark"] {
+      --bg-color: #121212;
+    }
+
+    /* ── Reset & base ── */
+    *,
+    *::before,
+    *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      min-height: 100vh;
+      overflow-x: hidden;
+      overflow-y: auto;
+      background: var(--bg-color);
+      color: var(--text-color);
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+      transition: background-color 0.2s ease;
+    }
+
+    /* ── Page container ── */
+    #quran-page {
+      width: 100%;
+      max-width: 900px;
+      min-height: 100vh;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: min(4vh, 36px) 0;
+      direction: rtl;
+    }
+
+    body[data-theme="dark"] #quran-page {
+      filter: invert(0.90) hue-rotate(180deg);
+    }
+
+    /* ── Line base ── */
+    .line {
+      width: 100%;
+      padding: 0 min(4vw, 36px);
+      line-height: 1.8;
+      font-size: calc(min(5.5vw, 4.4vh, 48px) * var(--font-scale));
+      color: var(--text-color);
+    }
+
+    /* ── Ayah line ── */
+    .line-ayah {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: baseline;
+    }
+
+    .line-ayah.justified {
+      justify-content: space-between;
+    }
+
+    .line-ayah.centered {
+      justify-content: center;
+      gap: 4px;
+    }
+
+    /* ── Word spans ── */
+    .word {
+      cursor: pointer;
+      padding: 0;
+      border-radius: 4px;
+      transition: background-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .word:active {
+      background-color: var(--active-bg);
+    }
+
+    .word.highlighted {
+      background-color: var(--highlight-bg);
+      border-radius: 4px;
+    }
+
+    /* ── Surah name line ── */
+    .line-surah-name {
+      text-align: center;
+      font-family: 'SurahHeader', sans-serif;
+      font-size: min(24vw, 19vh, 210px);
+      line-height: 0.72;
+      color: var(--text-color);
+      margin-top: 0;
+      margin-bottom: 0;
+      padding: 0;
+    }
+
+    /* ── Basmallah line ── */
+    .line-basmallah {
+      text-align: center;
+      font-family: 'Bismillah', serif;
+      font-size: calc(min(5.5vw, 4.4vh, 48px) * var(--font-scale));
+      line-height: 2;
+      color: var(--text-color);
+    }
+  </style>
+</head>
+
+<body data-theme="white">
+
+  <div id="quran-page"></div>
+
+  <script>
+    // ── State ──
+    let quranData = null;
+    let surahNames = null;
+    let currentPage = 1;
+    let highlightedWordEl = null;
+    let activeSurahNumber = 1;
+    let renderRequestId = 0;
+
+    // Keep up to 10 loaded page fonts in memory for instant back/forward flips.
+    const loadedFonts = new Map();
+    const MAX_CACHED_FONTS = 10;
+
+    // Gesture & long-press tracking
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchStartTime = 0;
+    let longPressTimer = null;
+    let longPressTriggered = false;
+    let activeTouchWord = null;
+
+    // ── Init ──
+    async function init() {
+      const params = new URLSearchParams(window.location.search);
+      const p = parseInt(params.get('page'), 10);
+      if (p >= 1 && p <= 604) currentPage = p;
+
+      setupInteractions();
+
+      if (window.flutter_channel) {
+        return;
+      }
+
+      try {
+        const [pagesRes, namesRes] = await Promise.all([
+          fetch('script/quran_pages.json'),
+          fetch('surah_name.json')
+        ]);
+        quranData = await pagesRes.json();
+        surahNames = await namesRes.json();
+        loadPage(currentPage);
+      } catch (e) {
+        document.getElementById('quran-page').textContent = 'Failed to load Quran data.';
+      }
+    }
+
+    // ── Theme & Typography APIs ──
+    function setTheme(mode) {
+      let resolved = (mode || 'paper').toString().toLowerCase();
+      if (resolved === 'auto') {
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        resolved = prefersDark ? 'dark' : 'paper';
+      }
+      if (!['white', 'paper', 'sepia', 'dark'].includes(resolved)) {
+        resolved = 'paper';
+      }
+      document.body.setAttribute('data-theme', resolved);
+    }
+
+    function setTextScale(scale) {
+      const parsed = parseFloat(scale);
+      if (Number.isNaN(parsed)) return;
+      const clamped = Math.min(1.4, Math.max(0.8, parsed));
+      document.documentElement.style.setProperty('--font-scale', String(clamped));
+    }
+
+    // ── Initialize Data from Flutter (Full JSON fallback) ──
+    function initializeData(pagesJsonObj, surahNamesJsonObj, initialPageNum) {
+      try {
+        quranData = typeof pagesJsonObj === 'string' ? JSON.parse(pagesJsonObj) : pagesJsonObj;
+        surahNames = typeof surahNamesJsonObj === 'string' ? JSON.parse(surahNamesJsonObj) : surahNamesJsonObj;
+        const target = (initialPageNum >= 1 && initialPageNum <= 604) ? initialPageNum : currentPage;
+        loadPage(target);
+      } catch (e) {
+        document.getElementById('quran-page').textContent = 'Failed to parse Quran data from Flutter: ' + e.message;
+      }
+    }
+
+    // ── Fast Single-Page Initialization & Rendering APIs ──
+    function initializePageData(pageDataObj, surahNamesJsonObj, pageNum, initialSurahNum) {
+      try {
+        surahNames = typeof surahNamesJsonObj === 'string' ? JSON.parse(surahNamesJsonObj) : surahNamesJsonObj;
+        loadSinglePage(pageDataObj, pageNum, initialSurahNum);
+      } catch (e) {
+        document.getElementById('quran-page').textContent = 'Failed to parse page data: ' + e.message;
+      }
+    }
+
+    async function loadSinglePage(pageDataObj, pageNum, initialSurahNum) {
+      try {
+        const pageData = typeof pageDataObj === 'string' ? JSON.parse(pageDataObj) : pageDataObj;
+        if (!pageData || pageNum < 1 || pageNum > 604) return;
+        const openingSurah = (typeof initialSurahNum === 'number' && initialSurahNum >= 1 && initialSurahNum <= 114)
+          ? initialSurahNum
+          : 1;
+        await renderPageObject(pageData, pageNum, openingSurah);
+      } catch (e) {
+        console.error('loadSinglePage error:', e);
+      }
+    }
+
+    // ── Zero-Flicker Font Loading ──
+    async function ensurePageFont(pageNum) {
+      const fontName = `QPC_Page_${pageNum}`;
+      if (loadedFonts.has(pageNum)) {
+        // Refresh LRU order
+        const existing = loadedFonts.get(pageNum);
+        loadedFonts.delete(pageNum);
+        loadedFonts.set(pageNum, existing);
+        return fontName;
+      }
+
+      if (typeof FontFace !== 'undefined') {
+        try {
+          const face = new FontFace(fontName, `url('fonts/p${pageNum}.woff2')`);
+          await face.load();
+          document.fonts.add(face);
+          loadedFonts.set(pageNum, face);
+          while (loadedFonts.size > MAX_CACHED_FONTS) {
+            const oldestKey = loadedFonts.keys().next().value;
+            const oldestFace = loadedFonts.get(oldestKey);
+            if (oldestFace) {
+              try {
+                document.fonts.delete(oldestFace);
+              } catch (_) {}
+            }
+            loadedFonts.delete(oldestKey);
+          }
+          return fontName;
+        } catch (_) {
+          // Fall through to style-tag fallback if FontFace load fails
+        }
+      }
+
+      const styleId = `font-style-${pageNum}`;
+      if (!document.getElementById(styleId)) {
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = `@font-face { font-family: '${fontName}'; src: url('fonts/p${pageNum}.woff2') format('woff2'); font-display: block; }`;
+        document.head.appendChild(style);
+      }
+      loadedFonts.set(pageNum, null);
+      return fontName;
+    }
+
+    function scheduleNeighborFontPrefetch(pageNum) {
+      setTimeout(() => {
+        if (pageNum + 1 <= 604 && !loadedFonts.has(pageNum + 1)) {
+          ensurePageFont(pageNum + 1).catch(() => {});
+        }
+        if (pageNum - 1 >= 1 && !loadedFonts.has(pageNum - 1)) {
+          ensurePageFont(pageNum - 1).catch(() => {});
+        }
+      }, 120);
+    }
+
+    // ── Load & render a page (Full JSON mode) ──
+    async function loadPage(pageNum) {
+      if (!quranData) return;
+      if (pageNum < 1 || pageNum > quranData.length) return;
+      const pageData = quranData[pageNum - 1];
+      if (!pageData) return;
+
+      const openingSurah = pageNum > 1 ? findActiveSurahForPage(pageNum) : 1;
+      await renderPageObject(pageData, pageNum, openingSurah);
+    }
+
+    async function renderPageObject(pageData, pageNum, openingSurah) {
+      const reqId = ++renderRequestId;
+      currentPage = pageNum;
+      const fontName = await ensurePageFont(pageNum);
+      if (reqId !== renderRequestId) return;
+
+      activeSurahNumber = openingSurah || 1;
+      const container = document.getElementById('quran-page');
+      const fragment = document.createDocumentFragment();
+      const lines = pageData.lines || [];
+
+      for (let i = 0; i < lines.length; i++) {
+        fragment.appendChild(renderLine(lines[i], fontName, pageNum));
+      }
+
+      container.replaceChildren(fragment);
+      highlightedWordEl = null;
+      scheduleNeighborFontPrefetch(pageNum);
+    }
+
+    // ── Find active surah entering pageNum by scanning strictly PRECEDING pages ──
+    function findActiveSurahForPage(pageNum) {
+      for (let p = pageNum - 2; p >= 0; p--) {
+        const pd = quranData[p];
+        if (!pd || !pd.lines) continue;
+        const lines = pd.lines;
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (lines[i].line_type === 'surah_name' && lines[i].surah_number) {
+            return lines[i].surah_number;
+          }
+        }
+      }
+      return 1;
+    }
+
+    // ── Render a single line ──
+    function renderLine(lineData, fontName, pageNum) {
+      const { line_type, is_centered, content, surah_number } = lineData;
+
+      if (line_type === 'surah_name') {
+        if (surah_number) activeSurahNumber = surah_number;
+        const el = document.createElement('div');
+        el.className = 'line line-surah-name';
+        if (surahNames && surah_number >= 1 && surah_number <= surahNames.length) {
+          el.textContent = surahNames[surah_number - 1];
+        } else {
+          el.textContent = content;
+        }
+        return el;
+      }
+
+      if (line_type === 'basmallah') {
+        const el = document.createElement('div');
+        el.className = 'line line-basmallah';
+        if (activeSurahNumber === 2) {
+          el.textContent = 'ﲚﲛﲞﲤ';
+        } else if (activeSurahNumber === 95 || activeSurahNumber === 97) {
+          el.textContent = 'ﭗﲫﲮﲴ';
+        } else {
+          el.textContent = 'ﲪﲫﲮﲴ';
+        }
+        return el;
+      }
+
+      // ── Ayah line ──
+      const el = document.createElement('div');
+      el.className = 'line line-ayah ' + (is_centered ? 'centered' : 'justified');
+      el.style.fontFamily = `'${fontName}'`;
+
+      const firstWordId = lineData.first_word_id;
+      const words = (content || '').split(' ');
+      let wordIdCounter = firstWordId;
+
+      for (let w = 0; w < words.length; w++) {
+        const wordText = words[w];
+        if (!wordText) continue;
+
+        const span = document.createElement('span');
+        span.className = 'word';
+        span.textContent = wordText;
+        span.dataset.wordId = wordIdCounter;
+        span.dataset.page = pageNum;
+        span.dataset.surah = activeSurahNumber;
+        wordIdCounter++;
+        el.appendChild(span);
+      }
+
+      return el;
+    }
+
+    // ── Delegated Word Click, Long-Press, Swipe & Keyboard Interactions ──
+    function setupInteractions() {
+      const container = document.getElementById('quran-page');
+
+      // Delegated tap handler
+      container.addEventListener('click', function (e) {
+        if (longPressTriggered) {
+          longPressTriggered = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        const wordEl = e.target.closest('.word');
+        if (!wordEl) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onWordTap(wordEl);
+      });
+
+      // Context menu (desktop right-click / mobile long-press) on word
+      container.addEventListener('contextmenu', function (e) {
+        const wordEl = e.target.closest('.word');
+        if (!wordEl) return;
+        e.preventDefault();
+        onWordLongPress(wordEl);
+      });
+
+      // Touch swipe & long-press detection
+      document.addEventListener('touchstart', function (e) {
+        if (e.touches.length !== 1) {
+          cancelLongPress();
+          return;
+        }
+        const touch = e.touches[0];
+        touchStartX = touch.clientX;
+        touchStartY = touch.clientY;
+        touchStartTime = Date.now();
+        longPressTriggered = false;
+        activeTouchWord = e.target.closest ? e.target.closest('.word') : null;
+
+        if (activeTouchWord) {
+          const targetWord = activeTouchWord;
+          longPressTimer = setTimeout(function () {
+            longPressTriggered = true;
+            onWordLongPress(targetWord);
+          }, 500);
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchmove', function (e) {
+        if (e.touches.length !== 1) {
+          cancelLongPress();
+          return;
+        }
+        const touch = e.touches[0];
+        if (Math.abs(touch.clientX - touchStartX) > 10 || Math.abs(touch.clientY - touchStartY) > 10) {
+          cancelLongPress();
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchend', function (e) {
+        const wasLongPress = longPressTriggered;
+        cancelLongPress();
+        if (wasLongPress || e.changedTouches.length !== 1) return;
+
+        const viewportScale = (window.visualViewport && window.visualViewport.scale) ? window.visualViewport.scale : 1;
+        if (viewportScale > 1.05) return;
+
+        const touch = e.changedTouches[0];
+        const dx = touch.clientX - touchStartX;
+        const dy = touch.clientY - touchStartY;
+        const elapsed = Date.now() - touchStartTime;
+
+        if (elapsed < 600 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          // RTL Mushaf navigation: swipe right-to-left (dx < 0) goes next page;
+          // swipe left-to-right (dx > 0) goes previous page.
+          sendChannelMessage({
+            type: 'navigate',
+            direction: dx < 0 ? 'next' : 'prev'
+          });
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchcancel', cancelLongPress, { passive: true });
+
+      // Desktop keyboard Left / Right arrow page navigation (RTL)
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          sendChannelMessage({ type: 'navigate', direction: 'next' });
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          sendChannelMessage({ type: 'navigate', direction: 'prev' });
+        }
+      });
+    }
+
+    function cancelLongPress() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      activeTouchWord = null;
+    }
+
+    function sendChannelMessage(payload) {
+      if (window.flutter_channel && window.flutter_channel.postMessage) {
+        window.flutter_channel.postMessage(JSON.stringify(payload));
+        return true;
+      }
+      return false;
+    }
+
+    function buildWordPayload(wordEl, type) {
+      return {
+        type: type,
+        surah: parseInt(wordEl.dataset.surah, 10),
+        wordId: parseInt(wordEl.dataset.wordId, 10),
+        page: parseInt(wordEl.dataset.page, 10)
+      };
+    }
+
+    // ── Word tap handler ──
+    function onWordTap(wordEl) {
+      const payload = buildWordPayload(wordEl, 'word_tap');
+      highlightWord(payload.wordId);
+      if (sendChannelMessage(payload)) return;
+
+      try {
+        window.location.href = 'quran://word?' +
+          'surah=' + payload.surah +
+          '&wordId=' + payload.wordId +
+          '&page=' + payload.page;
+      } catch (e) {
+        console.log('QURAN_WORD_TAP:' + JSON.stringify(payload));
+      }
+    }
+
+    // ── Word long-press handler (WBW popup) ──
+    function onWordLongPress(wordEl) {
+      const payload = buildWordPayload(wordEl, 'word_long_press');
+      highlightWord(payload.wordId);
+      sendChannelMessage(payload);
+    }
+
+    // ── Highlight a word by its global wordId ──
+    function highlightWord(wordId) {
+      clearHighlight();
+      const el = document.querySelector(`.word[data-word-id="${wordId}"]`);
+      if (el) {
+        el.classList.add('highlighted');
+        highlightedWordEl = el;
+      }
+    }
+
+    // ── Clear highlight ──
+    function clearHighlight() {
+      if (highlightedWordEl) {
+        highlightedWordEl.classList.remove('highlighted');
+        highlightedWordEl = null;
+      }
+      document.querySelectorAll('.word.highlighted').forEach(function (el) {
+        el.classList.remove('highlighted');
+      });
+    }
+
+    // ── Expose API for Flutter ──
+    window.initializeData = initializeData;
+    window.initializePageData = initializePageData;
+    window.loadSinglePage = loadSinglePage;
+    window.loadPage = loadPage;
+    window.setTheme = setTheme;
+    window.setTextScale = setTextScale;
+    window.highlightWord = highlightWord;
+    window.clearHighlight = clearHighlight;
+
+    // ── Start ──
+    init();
+  </script>
+
+</body>
+
+</html>

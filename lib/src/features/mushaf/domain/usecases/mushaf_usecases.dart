@@ -19,6 +19,8 @@ class DownloadMushafUseCase {
   Future<void> call({
     required Function(double progress, String status) onProgress,
   }) => repository.downloadAndExtractMushaf(onProgress: onProgress);
+
+  void cancel() => repository.cancelDownload();
 }
 
 @lazySingleton

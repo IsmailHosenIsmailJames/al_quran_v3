@@ -2012,4 +2012,36 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Sistem Alarm Sesi';
+
+  @override
+  String get customCoordinatesOrAddress => 'Özel Koordinatlar / Adres';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Bir adres arayın veya enlem ve boylam girin';
+
+  @override
+  String get addressOrTownHint => 'Adres veya şehir adı';
+
+  @override
+  String get latitudeRangeLabel => 'Enlem (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Boylam (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'İsteğe bağlı şehir / etiket';
+
+  @override
+  String get invalidLatitudeError => 'Enlem -90 ile 90 arasında olmalıdır';
+
+  @override
+  String get invalidLongitudeError => 'Boylam -180 ile 180 arasında olmalıdır';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Pusula doğruluğu düşük — kalibre etmek için telefonu 8 şeklinde sallayın';
+
+  @override
+  String get distanceLabel => 'Mesafe';
 }

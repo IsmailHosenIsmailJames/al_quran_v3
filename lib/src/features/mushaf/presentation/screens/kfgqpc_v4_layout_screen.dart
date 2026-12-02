@@ -40,7 +40,7 @@ class _MushafViewOrchestrator extends StatelessWidget {
       buildWhen: (prev, curr) =>
           prev.isChecking != curr.isChecking ||
           prev.dataReady != curr.dataReady ||
-          (curr.dataReady && prev.currentPage != curr.currentPage),
+          prev.baseDirPath != curr.baseDirPath,
       builder: (context, state) {
         if (state.isChecking) {
           return Scaffold(

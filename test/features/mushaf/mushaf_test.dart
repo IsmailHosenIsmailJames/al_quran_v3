@@ -1,8 +1,60 @@
+import "dart:async";
+
+import "package:al_quran_v3/l10n/app_localizations.dart";
+import "package:al_quran_v3/src/core/localization/language_cubit.dart";
+import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/core/theme/functions/theme_functions.dart";
+import "package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_remote_datasource.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/repositories/i_mushaf_repository.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_app_bar.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_bottom_bar.dart";
+import "package:fluentui_system_icons/fluentui_system_icons.dart";
+import "package:flutter_bloc/flutter_bloc.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+import "package:shared_preferences/shared_preferences.dart";
+
+class _CancellableMushafRepository extends FakeMushafRepository {
+  final Completer<void> downloadGate = Completer<void>();
+  bool cancelled = false;
+
+  @override
+  Future<void> downloadAndExtractMushaf({
+    required Function(double progress, String status) onProgress,
+  }) async {
+    onProgress(0.25, "Downloading");
+    await downloadGate.future;
+    if (cancelled) {
+      throw const MushafDownloadCancelledException();
+    }
+    downloaded = true;
+  }
+
+  @override
+  void cancelDownload() {
+    cancelled = true;
+    if (!downloadGate.isCompleted) {
+      downloadGate.complete();
+    }
+  }
+}
+
+class _DelayedFirstCheckMushafRepository extends FakeMushafRepository {
+  int _checkCalls = 0;
+  final Completer<void> firstCheckGate = Completer<void>();
+
+  @override
+  Future<bool> isMushafDownloaded() async {
+    _checkCalls++;
+    if (_checkCalls == 1) {
+      await firstCheckGate.future;
+    }
+    return super.isMushafDownloaded();
+  }
+}
 
 class FakeMushafRepository implements IMushafRepository {
   bool downloaded = false;
@@ -19,6 +71,9 @@ class FakeMushafRepository implements IMushafRepository {
     onProgress(1.0, "Done");
     downloaded = true;
   }
+
+  @override
+  void cancelDownload() {}
 
   @override
   Future<void> deleteMushafData() async {
@@ -97,6 +152,190 @@ void main() {
       expect(cubit.state.currentPage, equals(42));
       await cubit.close();
     });
+
+    test(
+      "MushafCubit ignores stale constructor checkStatus after explicit initialPage check",
+      () async {
+        final delayedRepo = _DelayedFirstCheckMushafRepository()
+          ..downloaded = true
+          ..lastPage = 10;
+
+        final cubit = MushafCubit(
+          checkDownloadedUseCase: CheckMushafDownloadedUseCase(delayedRepo),
+          downloadUseCase: DownloadMushafUseCase(delayedRepo),
+          deleteUseCase: DeleteMushafUseCase(delayedRepo),
+          getLastPageUseCase: GetMushafLastPageUseCase(delayedRepo),
+          saveLastPageUseCase: SaveMushafLastPageUseCase(delayedRepo),
+          getBasePathUseCase: GetMushafBasePathUseCase(delayedRepo),
+        );
+
+        await cubit.checkStatus(initialPage: 108);
+        delayedRepo.firstCheckGate.complete();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(cubit.state.isChecking, isFalse);
+        expect(cubit.state.dataReady, isTrue);
+        expect(cubit.state.currentPage, equals(108));
+        await cubit.close();
+      },
+    );
+
+    test(
+      "MushafCubit cancelDownload resets downloading state cleanly without error",
+      () async {
+        final cancelRepo = _CancellableMushafRepository();
+        final cubit = MushafCubit(
+          checkDownloadedUseCase: CheckMushafDownloadedUseCase(cancelRepo),
+          downloadUseCase: DownloadMushafUseCase(cancelRepo),
+          deleteUseCase: DeleteMushafUseCase(cancelRepo),
+          getLastPageUseCase: GetMushafLastPageUseCase(cancelRepo),
+          saveLastPageUseCase: SaveMushafLastPageUseCase(cancelRepo),
+          getBasePathUseCase: GetMushafBasePathUseCase(cancelRepo),
+        );
+
+        await cubit.checkStatus();
+        final downloadFuture = cubit.downloadMushaf();
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isDownloading, isTrue);
+
+        cubit.cancelDownload();
+        await downloadFuture;
+
+        expect(cancelRepo.cancelled, isTrue);
+        expect(cubit.state.isDownloading, isFalse);
+        expect(cubit.state.hasError, isFalse);
+        expect(cubit.state.dataReady, isFalse);
+        await cubit.close();
+      },
+    );
+  });
+
+  group("MushafAppBar View Mode Switcher & Theme", () {
+    testWidgets(
+      "displays 3-mode switcher, dispatches callbacks, and triggers theme selection",
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        await ThemeFunctions.initThemeFunction();
+        final themeCubit = ThemeCubit();
+        final languageCubit = LanguageCubit(null);
+        final switchedModes = <bool>[];
+        final selectedThemes = <String>[];
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale("en"),
+              home: Scaffold(
+                appBar: MushafAppBar(
+                  currentPage: 2,
+                  isUiVisible: true,
+                  onJumpPressed: () {},
+                  onDeletePressed: () {},
+                  onToggleFullscreen: () {},
+                  onSwitchToScriptView: switchedModes.add,
+                  currentThemeMode: "paper",
+                  onThemeSelected: selectedThemes.add,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final switcherFinder = find.byIcon(FluentIcons.book_open_24_filled);
+        expect(switcherFinder, findsOneWidget);
+
+        await tester.tap(switcherFinder);
+        await tester.pumpAndSettle();
+        expect(find.text("Ayah by Ayah"), findsOneWidget);
+        expect(find.text("Reading Mode"), findsOneWidget);
+        expect(find.text("Mushaf (15-Line)"), findsOneWidget);
+
+        await tester.tap(find.text("Ayah by Ayah"));
+        await tester.pumpAndSettle();
+        expect(switchedModes, equals([true]));
+
+        await tester.tap(switcherFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Reading Mode"));
+        await tester.pumpAndSettle();
+        expect(switchedModes, equals([true, false]));
+
+        await tester.tap(find.byIcon(Icons.more_vert_rounded));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Paper: Dark"));
+        await tester.pumpAndSettle();
+        expect(selectedThemes, equals(["dark"]));
+
+        await languageCubit.close();
+        await themeCubit.close();
+      },
+    );
+  });
+
+  group("MushafBottomBar Scrubbing & Layout Tests", () {
+    testWidgets(
+      "renders without overflow at 360px and commits slider page changes cleanly",
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues({});
+        await ThemeFunctions.initThemeFunction();
+        final themeCubit = ThemeCubit();
+        final languageCubit = LanguageCubit(null);
+        final committedPages = <int>[];
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale("en"),
+              home: Scaffold(
+                bottomNavigationBar: MushafBottomBar(
+                  currentPage: 100,
+                  isUiVisible: true,
+                  onPageChanged: committedPages.add,
+                  onNextPage: () {},
+                  onPrevPage: () {},
+                  onJumpPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text("Page 100"), findsOneWidget);
+
+        final Slider slider = tester.widget(find.byType(Slider));
+        slider.onChanged?.call(250);
+        await tester.pump();
+        expect(find.text("Page 250"), findsOneWidget);
+        expect(committedPages, isEmpty);
+
+        slider.onChangeEnd?.call(250);
+        await tester.pump();
+        expect(committedPages, equals([250]));
+
+        await languageCubit.close();
+        await themeCubit.close();
+      },
+    );
   });
 
   group("MushafPageHelper Tests", () {
@@ -147,5 +386,58 @@ void main() {
       final overflow = MushafPageHelper.getPageDetails(999);
       expect(overflow.pageNumber, equals(604));
     });
+
+    test(
+      "computePageOpeningSurahNumbers preserves preceding Surah on multi-Surah pages",
+      () {
+        final fakePages = [
+          {
+            "lines": [
+              {"line_type": "surah_name", "surah_number": 112},
+              {"line_type": "ayah"},
+              {"line_type": "surah_name", "surah_number": 113},
+              {"line_type": "ayah"},
+              {"line_type": "surah_name", "surah_number": 114},
+            ],
+          },
+          {
+            "lines": [
+              {"line_type": "ayah"},
+            ],
+          },
+        ];
+
+        final openingSurahs = MushafPageHelper.computePageOpeningSurahNumbers(
+          fakePages,
+        );
+        expect(openingSurahs, equals([1, 114]));
+
+        // Simulate Juz 30 page: enters at 112 (left over from page 1), adds 113 mid-page
+        final multiSurahPages = [
+          {
+            "lines": [
+              {"line_type": "surah_name", "surah_number": 112},
+            ],
+          },
+          {
+            "lines": [
+              {"line_type": "ayah"},
+              {"line_type": "surah_name", "surah_number": 113},
+              {"line_type": "ayah"},
+            ],
+          },
+          {
+            "lines": [
+              {"line_type": "ayah"},
+            ],
+          },
+        ];
+
+        expect(
+          MushafPageHelper.computePageOpeningSurahNumbers(multiSurahPages),
+          equals([1, 112, 113]),
+        );
+      },
+    );
   });
 }

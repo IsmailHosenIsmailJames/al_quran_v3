@@ -1,35 +1,57 @@
 import "dart:async";
+import "dart:io";
+
 import "package:adhan_dart/adhan_dart.dart";
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/audio/audio_session_coordinator.dart";
 import "package:al_quran_v3/src/core/di/injection.dart";
 import "package:al_quran_v3/src/core/utils/navigator_key.dart";
+import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/prayer_time/data/services/background_notification_scheduler.dart";
 import "package:al_quran_v3/src/features/prayer_time/data/services/ringtone_service.dart";
 import "package:al_quran_v3/src/features/prayer_time/presentation/helpers/prayer_time_helper.dart";
 import "package:awesome_notifications/awesome_notifications.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
-import "package:material_ui/material_ui.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_animate/flutter_animate.dart";
-import "package:gap/gap.dart";
+import "package:hive_ce/hive.dart";
 import "package:intl/intl.dart";
+import "package:material_ui/material_ui.dart";
 import "package:wakelock_plus/wakelock_plus.dart";
+
+bool _isPrayerAlarmScreenOpen = false;
+VoidCallback? _activeAlarmScreenCloseCallback;
+
+/// Closes the currently active [PrayerAlarmScreen] if one is open
+/// (e.g. when the user taps Dismiss or Snooze from the notification shade).
+void dismissActivePrayerAlarmScreen() {
+  _activeAlarmScreenCloseCallback?.call();
+}
 
 void navigateToPrayerAlarmScreen(
   Prayer prayer,
   DateTime scheduledTime,
   int notificationId,
 ) {
-  navigatorKey.currentState?.push(
-    MaterialPageRoute(
-      builder: (context) => PrayerAlarmScreen(
-        prayer: prayer,
-        scheduledTime: scheduledTime,
-        notificationId: notificationId,
-      ),
-    ),
-  );
+  if (_isPrayerAlarmScreenOpen) return;
+  final nav = navigatorKey.currentState;
+  if (nav == null) return;
+
+  _isPrayerAlarmScreenOpen = true;
+  nav
+      .push(
+        MaterialPageRoute(
+          builder: (context) => PrayerAlarmScreen(
+            prayer: prayer,
+            scheduledTime: scheduledTime,
+            notificationId: notificationId,
+          ),
+        ),
+      )
+      .whenComplete(() {
+        _isPrayerAlarmScreenOpen = false;
+      });
 }
 
 class PrayerAlarmScreen extends StatefulWidget {
@@ -54,11 +76,17 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
   Timer? _safetySilenceTimer;
   late DateTime _currentTime;
   late AnimationController _pulseController;
+  int _selectedSnoozeMinutes = 10;
+  double _slideProgress = 0.0;
+  bool _isClosing = false;
 
   @override
   void initState() {
     super.initState();
     _currentTime = DateTime.now();
+    _isPrayerAlarmScreenOpen = true;
+    _activeAlarmScreenCloseCallback = _closeFromExternalAction;
+
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
         setState(() {
@@ -73,18 +101,41 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
     )..repeat(reverse: true);
 
     // Keep screen awake while alarm screen is visible
-    try {
-      WakelockPlus.enable();
-    } catch (_) {}
+    if (!Platform.environment.containsKey("FLUTTER_TEST")) {
+      try {
+        WakelockPlus.enable().catchError((_) {});
+      } catch (_) {}
+    }
 
-    // Start playing alarm audio immediately
+    // Replace notification channel sound with silent ongoing notification and
+    // start single looping alarm audio via RingtoneService.
     _startAlarmAudio();
   }
 
+  void _closeFromExternalAction() {
+    if (_isClosing || !mounted) return;
+    _isClosing = true;
+    _safetySilenceTimer?.cancel();
+    Navigator.of(context).maybePop();
+  }
+
   Future<void> _startAlarmAudio() async {
+    if (Platform.environment.containsKey("FLUTTER_TEST")) return;
     try {
+      await ReminderScheduler.init();
+
+      // Silence the ringing notification channel immediately so only
+      // RingtoneService plays — preventing double overlapping audio.
+      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        await ReminderScheduler.replaceWithSilentOngoingAlarmNotification(
+          id: widget.notificationId,
+          prayer: widget.prayer,
+          scheduledTime: widget.scheduledTime,
+        );
+      }
+
       final inCall = await RingtoneService.isInCall();
-      if (inCall) return; // Prevent playing over active or incoming phone calls
+      if (inCall) return; // Prevent playing over active or incoming calls
 
       try {
         if (getIt.isRegistered<AudioSessionCoordinator>()) {
@@ -94,7 +145,8 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
 
       final soundType = ReminderScheduler.getSelectedRingtoneType();
       final soundUri = ReminderScheduler.getSelectedRingtoneUri();
-      final volume = ReminderScheduler.getSoundVolume();
+      final enforce = ReminderScheduler.getEnforceAlarmSound();
+      final volume = enforce ? ReminderScheduler.getSoundVolume() : 1.0;
 
       final uriToPlay = soundType == "adhan"
           ? "resource://raw/adhan"
@@ -107,10 +159,12 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
         isAlarm: true,
         loop: true,
         volume: volume,
+        enforceVolume: enforce,
       );
 
-      // Auto-silence safety timer after 10 minutes to protect device battery
-      _safetySilenceTimer = Timer(const Duration(minutes: 10), () {
+      // Auto-silence safety timer after 5 minutes to protect battery & restore stream volume
+      _safetySilenceTimer?.cancel();
+      _safetySilenceTimer = Timer(const Duration(minutes: 5), () {
         RingtoneService.stopRingtone();
       });
     } catch (e) {
@@ -123,19 +177,32 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
     _clockTimer.cancel();
     _safetySilenceTimer?.cancel();
     _pulseController.dispose();
-    try {
-      WakelockPlus.disable();
-      RingtoneService.stopRingtone();
-    } catch (_) {}
+    if (identical(_activeAlarmScreenCloseCallback, _closeFromExternalAction)) {
+      _activeAlarmScreenCloseCallback = null;
+    }
+    _isPrayerAlarmScreenOpen = false;
+    if (!Platform.environment.containsKey("FLUTTER_TEST")) {
+      try {
+        final keepGlobalWakeLock =
+            Hive.isBoxOpen("user") &&
+            Hive.box("user").get("keep_wake_lock", defaultValue: false) == true;
+        if (!keepGlobalWakeLock) {
+          WakelockPlus.disable().catchError((_) {});
+        }
+        RingtoneService.stopRingtone();
+      } catch (_) {}
+    }
     super.dispose();
   }
 
   Future<void> _dismissAlarm() async {
+    if (_isClosing) return;
+    _isClosing = true;
     HapticFeedback.mediumImpact();
     _safetySilenceTimer?.cancel();
     try {
-      await AwesomeNotifications().cancel(widget.notificationId);
       await RingtoneService.stopRingtone();
+      await AwesomeNotifications().cancel(widget.notificationId);
     } catch (_) {}
     if (mounted) {
       Navigator.of(context).pop();
@@ -143,18 +210,26 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
   }
 
   Future<void> _snoozeAlarm() async {
+    if (_isClosing) return;
+    _isClosing = true;
     HapticFeedback.lightImpact();
     _safetySilenceTimer?.cancel();
     try {
-      await AwesomeNotifications().cancel(widget.notificationId);
       await RingtoneService.stopRingtone();
-      await ReminderScheduler.snoozePrayerAlarm(widget.prayer, minutes: 10);
+      await AwesomeNotifications().cancel(widget.notificationId);
+      await ReminderScheduler.snoozePrayerAlarm(
+        widget.prayer,
+        minutes: _selectedSnoozeMinutes,
+      );
     } catch (_) {}
     if (mounted) {
       final l10n = AppLocalizations.of(context);
+      final snoozeText = _selectedSnoozeMinutes == 10
+          ? l10n.snoozed10Min
+          : "${l10n.snooze}: ${localizedNumber(context, _selectedSnoozeMinutes)} ${l10n.minutes.toLowerCase()}";
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(l10n.snoozed10Min),
+          content: Text(snoozeText),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -239,306 +314,505 @@ class _PrayerAlarmScreenState extends State<PrayerAlarmScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final gradient = _getThemeGradient();
     final accentColor = _getAccentColor();
     final prayerName =
         PrayerTimeHelper.localizedPrayerName(context, widget.prayer) ??
         widget.prayer.name;
     final arabicName = PrayerTimeHelper.arabicPrayerName(widget.prayer);
-    final formattedTime = DateFormat("hh:mm").format(_currentTime);
-    final formattedSeconds = DateFormat("ss").format(_currentTime);
-    final amPm = DateFormat("a").format(_currentTime);
-    final scheduledStr = DateFormat("hh:mm a").format(widget.scheduledTime);
+    final formattedTime = DateFormat("hh:mm", l10n.localeName).format(_currentTime);
+    final formattedSeconds = localizedNumber(
+      context,
+      _currentTime.second,
+    ).padLeft(2, localizedNumber(context, 0));
+    final amPm = DateFormat("a", l10n.localeName).format(_currentTime);
+    final scheduledStr = DateFormat.jm(
+      l10n.localeName,
+    ).format(widget.scheduledTime.toLocal());
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: gradient.first,
-      ),
-      child: Scaffold(
-        body: Container(
-          width: double.infinity,
-          height: double.infinity,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: gradient,
+    return PopScope(
+      canPop: _isClosing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text("${l10n.stopAlarm} / ${l10n.snooze}"),
+              duration: const Duration(seconds: 2),
             ),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
-              child: Column(
-                children: [
-                  // Top Status Pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(30),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.15),
+          );
+        }
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: gradient.first,
+        ),
+        child: Scaffold(
+          body: Container(
+            width: double.infinity,
+            height: double.infinity,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: gradient,
+              ),
+            ),
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final bool isCompact = constraints.maxHeight < 620;
+                  final double archSize = isCompact ? 96.0 : 144.0;
+                  final double clockFontSize = isCompact ? 50.0 : 64.0;
+                  final double slideTrackWidth =
+                      (constraints.maxWidth - 48).clamp(200.0, 520.0);
+
+                  return SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
                       ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.alarm, color: accentColor, size: 16),
-                        const Gap(8),
-                        Text(
-                          "PRAYER TIME ALARM",
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.5,
-                          ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: isCompact ? 12 : 20,
                         ),
-                      ],
-                    ),
-                  ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              children: [
+                                // Top Status Pill
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(30),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.15,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.alarm,
+                                        color: accentColor,
+                                        size: 16,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        l10n.fullScreenAlarmModeTitle
+                                            .toUpperCase(),
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.9,
+                                          ),
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 1.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
 
-                  const Spacer(flex: 1),
+                                SizedBox(height: isCompact ? 10 : 18),
 
-                  // Mosque Dome Arch Illustration with Pulsing Celestial Halo
-                  AnimatedBuilder(
-                    animation: _pulseController,
-                    builder: (context, child) {
-                      return CustomPaint(
-                        size: const Size(150, 150),
-                        painter: MosqueArchPainter(
-                          accentColor: accentColor,
-                          pulseValue: _pulseController.value,
-                        ),
-                      );
-                    },
-                  ),
+                                // Mosque Dome Arch Illustration with Pulsing Celestial Halo
+                                AnimatedBuilder(
+                                  animation: _pulseController,
+                                  builder: (context, child) {
+                                    return CustomPaint(
+                                      size: Size(archSize, archSize),
+                                      painter: MosqueArchPainter(
+                                        accentColor: accentColor,
+                                        pulseValue: _pulseController.value,
+                                      ),
+                                    );
+                                  },
+                                ),
 
-                  const Gap(20),
+                                SizedBox(height: isCompact ? 8 : 16),
 
-                  // Arabic Prayer Name
-                  Text(
-                        arabicName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 38,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
-                          shadows: [
-                            Shadow(
-                              color: Colors.black45,
-                              blurRadius: 10,
-                              offset: Offset(0, 3),
+                                // Arabic Prayer Name
+                                Text(
+                                      arabicName,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: isCompact ? 30 : 38,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 1.5,
+                                        shadows: const [
+                                          Shadow(
+                                            color: Colors.black45,
+                                            blurRadius: 10,
+                                            offset: Offset(0, 3),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                    .animate()
+                                    .fadeIn(duration: 400.ms)
+                                    .slideY(begin: 0.15, end: 0),
+
+                                const SizedBox(height: 4),
+
+                                // Localized Prayer Name
+                                Text(
+                                  prayerName,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                    fontSize: isCompact ? 17 : 19,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+
+                                const SizedBox(height: 4),
+
+                                // Scheduled for
+                                Text(
+                                  l10n.actualTime(scheduledStr),
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.6),
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: isCompact ? 10 : 16,
+                              ),
+                              child: Column(
+                                children: [
+                                  // Live Digital Clock
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.baseline,
+                                    textBaseline: TextBaseline.alphabetic,
+                                    children: [
+                                      Text(
+                                        formattedTime,
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: clockFontSize,
+                                          fontWeight: FontWeight.w200,
+                                          letterSpacing: 2,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            amPm,
+                                            style: TextStyle(
+                                              color: accentColor,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          Text(
+                                            formattedSeconds,
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.5,
+                                              ),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+
+                                  SizedBox(height: isCompact ? 10 : 14),
+
+                                  // Islamic Quote / Hadith
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.2,
+                                      ),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      _getIslamicQuote(),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.78,
+                                        ),
+                                        fontSize: 12,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: slideTrackWidth,
+                              ),
+                              child: Column(
+                                children: [
+                                  // Slide-to-Dismiss Stop Control (prevents accidental sleepy taps)
+                                  _buildSlideToDismissControl(
+                                    l10n,
+                                    trackWidth: slideTrackWidth,
+                                  ),
+
+                                  const SizedBox(height: 12),
+
+                                  // Snooze Duration Selector Chips (5m / 10m / 15m)
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [5, 10, 15].map((mins) {
+                                      final isSelected =
+                                          _selectedSnoozeMinutes == mins;
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(
+                                            "${localizedNumber(context, mins)}m",
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.bold
+                                                  : FontWeight.w500,
+                                              color: isSelected
+                                                  ? Colors.white
+                                                  : Colors.white70,
+                                            ),
+                                          ),
+                                          selected: isSelected,
+                                          selectedColor: accentColor.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                          backgroundColor: Colors.white
+                                              .withValues(alpha: 0.08),
+                                          side: BorderSide(
+                                            color: isSelected
+                                                ? accentColor
+                                                : Colors.white24,
+                                          ),
+                                          showCheckmark: false,
+                                          onSelected: (_) {
+                                            setState(
+                                              () =>
+                                                  _selectedSnoozeMinutes = mins,
+                                            );
+                                          },
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+
+                                  const SizedBox(height: 8),
+
+                                  // Snooze Button
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: 48,
+                                    child: OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.white,
+                                        backgroundColor: Colors.white
+                                            .withValues(alpha: 0.08),
+                                        side: BorderSide(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.25,
+                                          ),
+                                          width: 1.2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            30,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: _snoozeAlarm,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(
+                                            FluentIcons.snooze_24_regular,
+                                            size: 18,
+                                            color: Colors.white,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            "${l10n.snooze} (${localizedNumber(context, _selectedSnoozeMinutes)}m)",
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                      )
-                      .animate()
-                      .fadeIn(duration: 400.ms)
-                      .slideY(begin: 0.15, end: 0),
-
-                  const Gap(4),
-
-                  // Localized Prayer Name
-                  Text(
-                    prayerName,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      fontSize: 19,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-
-                  const Gap(6),
-
-                  // Scheduled for
-                  Text(
-                    "Scheduled: $scheduledStr",
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.6),
-                      fontSize: 13,
-                    ),
-                  ),
-
-                  const Spacer(flex: 2),
-
-                  // Live Digital Clock
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        formattedTime,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 68,
-                          fontWeight: FontWeight.w200,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                      const Gap(6),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            amPm,
-                            style: TextStyle(
-                              color: accentColor,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            formattedSeconds,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.5),
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-
-                  const Gap(16),
-
-                  // Islamic Quote / Hadith
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.08),
                       ),
                     ),
-                    child: Text(
-                      _getIslamicQuote(),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.75),
-                        fontSize: 12.5,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-
-                  const Spacer(flex: 2),
-
-                  // Interactive Control Buttons: Dismiss & Snooze
-                  Builder(
-                    builder: (context) {
-                      final l10n = AppLocalizations.of(context);
-                      return Column(
-                        children: [
-                          // Large Stop / Dismiss Alarm Button (Vibrant & Distinctive)
-                          SizedBox(
-                            width: double.infinity,
-                            height: 58,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFE11D48),
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(30),
-                                ),
-                                elevation: 8,
-                                shadowColor: const Color(
-                                  0xFFE11D48,
-                                ).withValues(alpha: 0.5),
-                              ),
-                              onPressed: _dismissAlarm,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      FluentIcons.dismiss_24_filled,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ),
-                                  const Gap(10),
-                                  Text(
-                                    l10n.stopAlarm,
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-
-                          const Gap(14),
-
-                          // Snooze Button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 50,
-                            child: OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.white,
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.08,
-                                ),
-                                side: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.25),
-                                  width: 1.2,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(30),
-                                ),
-                              ),
-                              onPressed: _snoozeAlarm,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    FluentIcons.snooze_24_regular,
-                                    size: 18,
-                                    color: Colors.white,
-                                  ),
-                                  const Gap(8),
-                                  Text(
-                                    l10n.snooze,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const Gap(10),
-                ],
+                  );
+                },
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSlideToDismissControl(
+    AppLocalizations l10n, {
+    required double trackWidth,
+  }) {
+    const double trackHeight = 60.0;
+    const double knobSize = 52.0;
+    final double maxDrag = (trackWidth - knobSize - 8).clamp(40.0, 600.0);
+    final double knobOffset = 4.0 + (_slideProgress * maxDrag);
+
+    return Semantics(
+      button: true,
+      label: l10n.stopAlarm,
+      onTap: _dismissAlarm,
+      child: Container(
+        width: trackWidth,
+        height: trackHeight,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE11D48).withValues(alpha: 0.25),
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(
+            color: const Color(0xFFE11D48).withValues(alpha: 0.65),
+            width: 1.4,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFE11D48).withValues(alpha: 0.25),
+              blurRadius: 12,
+            ),
+          ],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Track fill progress
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                width: knobOffset + knobSize / 2,
+                height: trackHeight,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE11D48).withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(32),
+                ),
+              ),
+            ),
+
+            // Centered Prompt Text
+            Opacity(
+              opacity: (1.0 - _slideProgress * 1.4).clamp(0.0, 1.0),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(width: 28),
+                  Text(
+                    l10n.stopAlarm,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.keyboard_double_arrow_right_rounded,
+                    color: Colors.white70,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+
+            // Draggable Knob
+            Positioned(
+              left: knobOffset,
+              top: 4,
+              child: GestureDetector(
+                onHorizontalDragUpdate: (details) {
+                  setState(() {
+                    _slideProgress =
+                        (_slideProgress + (details.delta.dx / maxDrag)).clamp(
+                          0.0,
+                          1.0,
+                        );
+                  });
+                },
+                onHorizontalDragEnd: (_) {
+                  if (_slideProgress >= 0.78) {
+                    setState(() => _slideProgress = 1.0);
+                    _dismissAlarm();
+                  } else {
+                    setState(() => _slideProgress = 0.0);
+                  }
+                },
+                child: Container(
+                  width: knobSize,
+                  height: knobSize,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE11D48),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.3),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    FluentIcons.dismiss_24_filled,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

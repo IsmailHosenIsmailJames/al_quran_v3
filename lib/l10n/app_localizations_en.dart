@@ -2009,4 +2009,36 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'System Alarm Tone';
+
+  @override
+  String get customCoordinatesOrAddress => 'Custom Coordinates / Address';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Search an address or enter latitude & longitude';
+
+  @override
+  String get addressOrTownHint => 'Address or town name';
+
+  @override
+  String get latitudeRangeLabel => 'Lat (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Lon (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Optional city / label';
+
+  @override
+  String get invalidLatitudeError => 'Latitude must be between -90 and 90';
+
+  @override
+  String get invalidLongitudeError => 'Longitude must be between -180 and 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Low compass accuracy — wave phone in a figure-8 to calibrate';
+
+  @override
+  String get distanceLabel => 'Distance';
 }

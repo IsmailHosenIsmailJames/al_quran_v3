@@ -597,5 +597,15 @@
   "exactAlarmPermission": "Alarmes exatos",
   "exactAlarmPermissionDesc": "Dispara notificações exatamente nos horários de oração",
   "appDefaultTone": "Tom padrão do app",
-  "systemAlarmTone": "Tom de alarme do sistema"
+  "systemAlarmTone": "Tom de alarme do sistema",
+  "customCoordinatesOrAddress": "Coordenadas personalizadas / Endereço",
+  "customCoordinatesOrAddressDesc": "Pesquisar um endereço ou inserir latitude e longitude",
+  "addressOrTownHint": "Endereço ou nome da cidade",
+  "latitudeRangeLabel": "Lat (-90..90)",
+  "longitudeRangeLabel": "Lon (-180..180)",
+  "optionalCityLabelHint": "Cidade / rótulo opcional",
+  "invalidLatitudeError": "A latitude deve estar entre -90 e 90",
+  "invalidLongitudeError": "A longitude deve estar entre -180 e 180",
+  "lowCompassAccuracyCalibration": "Baixa precisão da bússola — mova o telemóvel em forma de 8 para calibrar",
+  "distanceLabel": "Distância"
 }

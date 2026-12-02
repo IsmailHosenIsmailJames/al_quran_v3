@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Точные будильники",
   "exactAlarmPermissionDesc": "Запускает уведомления точно во время молитвы",
   "appDefaultTone": "Стандартный звук приложения",
-  "systemAlarmTone": "Системный сигнал будильника"
+  "systemAlarmTone": "Системный сигнал будильника",
+  "customCoordinatesOrAddress": "Свои координаты / Адрес",
+  "customCoordinatesOrAddressDesc": "Найдите адрес или введите широту и долготу",
+  "addressOrTownHint": "Адрес или название города",
+  "latitudeRangeLabel": "Широта (-90..90)",
+  "longitudeRangeLabel": "Долгота (-180..180)",
+  "optionalCityLabelHint": "Город / название (необязательно)",
+  "invalidLatitudeError": "Широта должна быть от -90 до 90",
+  "invalidLongitudeError": "Долгота должна быть от -180 до 180",
+  "lowCompassAccuracyCalibration": "Низкая точность компаса — опишите телефоном восьмерку для калибровки",
+  "distanceLabel": "Расстояние"
 }

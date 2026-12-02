@@ -39,8 +39,13 @@ class PrayerTimesHorizontalCard extends StatelessWidget {
     final now = DateTime.now();
     final timeFormatter = DateFormat.jm(l10n.localeName);
 
-    final currentPrayer = prayerTimes.currentPrayer(date: now);
-    final nextPrayer = prayerTimes.nextPrayer(date: now);
+    final timeline = PrayerTimeline.calculate(
+      coordinates: prayerTimes.coordinates,
+      calculationParameters: prayerTimes.calculationParameters,
+      now: now,
+    );
+    final currentPrayer = timeline.currentPrayer;
+    final nextPrayer = timeline.nextPrayer;
 
     return Container(
       decoration: BoxDecoration(
@@ -356,12 +361,18 @@ class PrayerTimesHorizontalCard extends StatelessWidget {
       final status = await Permission.notification.status;
       if (!status.isGranted) {
         final requested = await Permission.notification.request();
-        final exactAlarm = await Permission.scheduleExactAlarm.request();
-        if (!requested.isGranted || !exactAlarm.isGranted) {
+        if (!requested.isGranted) {
           Fluttertoast.showToast(msg: l10n.allowNotificationPermission);
           return;
         }
       }
+      try {
+        final exactAlarm = await Permission.scheduleExactAlarm.status;
+        if (!exactAlarm.isGranted) {
+          await Permission.scheduleExactAlarm.request();
+        }
+      } catch (_) {}
+      if (!context.mounted) return;
       await context
           .read<PrayerReminderCubit>()
           .enablePrayerRemindNotification();

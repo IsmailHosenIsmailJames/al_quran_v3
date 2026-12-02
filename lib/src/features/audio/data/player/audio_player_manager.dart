@@ -56,6 +56,11 @@ class AudioPlayerManager {
   static CancelToken? _downloadCancelToken;
   static String? lastDownloadError;
   static bool lastDownloadCancelled = false;
+  static bool _isBulkDownloading = false;
+  static bool _bulkDownloadCancelled = false;
+  static int bulkCompletedSurahs = 0;
+  static int bulkTotalSurahs = 0;
+  static bool get isBulkDownloading => _isBulkDownloading;
 
   static StreamSubscription? positionStream;
   static StreamSubscription? errorStream;
@@ -409,6 +414,7 @@ class AudioPlayerManager {
   }
 
   static void cancelDownload() {
+    _bulkDownloadCancelled = true;
     _downloadCancelToken?.cancel();
   }
 
@@ -527,7 +533,80 @@ class AudioPlayerManager {
     }
   }
 
-  static Future<int> getFilesCount(
+  static Future<({int completed, int failed, bool cancelled})>
+  downloadAllSurahs({
+    required List<SurahInfoModel> surahs,
+    required ReciterInfoModel reciterInfoModel,
+    required AudioDownloadCubit audioDownloadCubit,
+    void Function(int surahId, int downloadedCount, int bytes)? onSurahFinished,
+  }) async {
+    if (_isBulkDownloading || audioDownloadCubit.state.isDownloading) {
+      return (completed: 0, failed: 0, cancelled: false);
+    }
+
+    _isBulkDownloading = true;
+    _bulkDownloadCancelled = false;
+    bulkCompletedSurahs = 0;
+    bulkTotalSurahs = surahs.length;
+
+    int completed = 0;
+    int failed = 0;
+    bool cancelled = false;
+
+    try {
+      for (final surah in surahs) {
+        if (_bulkDownloadCancelled) {
+          cancelled = true;
+          break;
+        }
+
+        final stats = await getSurahStorageStats(reciterInfoModel, surah);
+        if (surah.versesCount > 0 &&
+            stats.downloadedFiles >= surah.versesCount) {
+          completed++;
+          bulkCompletedSurahs++;
+          onSurahFinished?.call(
+            surah.id,
+            stats.downloadedFiles,
+            stats.totalBytes,
+          );
+          continue;
+        }
+
+        final ok = await downloadSurah(
+          surahInfoModel: surah,
+          reciterInfoModel: reciterInfoModel,
+          audioDownloadCubit: audioDownloadCubit,
+        );
+        final afterStats = await getSurahStorageStats(reciterInfoModel, surah);
+        onSurahFinished?.call(
+          surah.id,
+          afterStats.downloadedFiles,
+          afterStats.totalBytes,
+        );
+
+        if (_bulkDownloadCancelled || lastDownloadCancelled) {
+          cancelled = true;
+          break;
+        }
+        if (ok) {
+          completed++;
+          bulkCompletedSurahs++;
+        } else {
+          failed++;
+          break;
+        }
+      }
+      return (completed: completed, failed: failed, cancelled: cancelled);
+    } finally {
+      _isBulkDownloading = false;
+      _bulkDownloadCancelled = false;
+      bulkCompletedSurahs = 0;
+      bulkTotalSurahs = 0;
+    }
+  }
+
+  static Future<({int downloadedFiles, int totalBytes})> getSurahStorageStats(
     ReciterInfoModel reciter,
     SurahInfoModel surah,
   ) async {
@@ -536,22 +615,57 @@ class AudioPlayerManager {
       surahInfoModel: surah,
       reciterInfoModel: reciter,
     );
-    if (path == null) return 0;
+    if (path == null) return (downloadedFiles: 0, totalBytes: 0);
 
     final dir = Directory(path);
-    if (!await dir.exists()) return 0;
+    if (!await dir.exists()) return (downloadedFiles: 0, totalBytes: 0);
 
     int count = 0;
+    int totalBytes = 0;
     try {
       await for (final entity in dir.list(followLinks: false)) {
         if (entity is File && entity.path.toLowerCase().endsWith(".mp3")) {
           try {
-            if (await entity.length() > 0) count++;
+            final len = await entity.length();
+            if (len > 0) {
+              count++;
+              totalBytes += len;
+            }
           } catch (_) {}
         }
       }
     } catch (_) {}
-    return count;
+    return (downloadedFiles: count, totalBytes: totalBytes);
+  }
+
+  static Future<int> getFilesCount(
+    ReciterInfoModel reciter,
+    SurahInfoModel surah,
+  ) async {
+    final stats = await getSurahStorageStats(reciter, surah);
+    return stats.downloadedFiles;
+  }
+
+  static Future<void> deleteReciterDownloads(ReciterInfoModel reciter) async {
+    await _ensureApplicationDataPath();
+    final path = getExpectedReciterDirectoryLocation(reciterInfoModel: reciter);
+    if (path == null) return;
+    final dir = Directory(path);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  static String formatAudioStorageBytes(int bytes) {
+    if (bytes <= 0) return "0 B";
+    if (bytes < 1024) return "$bytes B";
+    if (bytes < 1024 * 1024) {
+      return "${(bytes / 1024).toStringAsFixed(1)} KB";
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB";
+    }
+    return "${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB";
   }
 
   static String? getExpectedAudioFileLocation({
@@ -567,8 +681,7 @@ class AudioPlayerManager {
     return join(dir, "${ayahNumber.toString().padLeft(3, "0")}.mp3");
   }
 
-  static String? getExpectedSurahDirectoryLocation({
-    required SurahInfoModel surahInfoModel,
+  static String? getExpectedReciterDirectoryLocation({
     required ReciterInfoModel reciterInfoModel,
   }) {
     if (applicationDataPath == null) return null;
@@ -580,8 +693,18 @@ class AudioPlayerManager {
       "recitations",
       reciterInfoModel.name,
       styleFolder,
-      surahInfoModel.id.toString().padLeft(3, "0"),
     );
+  }
+
+  static String? getExpectedSurahDirectoryLocation({
+    required SurahInfoModel surahInfoModel,
+    required ReciterInfoModel reciterInfoModel,
+  }) {
+    final reciterDir = getExpectedReciterDirectoryLocation(
+      reciterInfoModel: reciterInfoModel,
+    );
+    if (reciterDir == null) return null;
+    return join(reciterDir, surahInfoModel.id.toString().padLeft(3, "0"));
   }
 
   static Future<String?> getDownloadedPathOfSurah({

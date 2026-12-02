@@ -171,58 +171,65 @@ class _PrayerHeroCardState extends State<PrayerHeroCard> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? themeState.primary.withValues(alpha: 0.20)
+                              : Colors.white.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: themeState.primary.withValues(
+                              alpha: isDark ? 0.35 : 0.25,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              PrayerTimeHelper.getPrayerIcon(nextPrayer),
+                              size: 14,
+                              color: themeState.primary,
+                            ),
+                            const Gap(5),
+                            Text(
+                              l10n.nextPrayerLabel(nextPrayerLocalized),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: themeState.primary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? themeState.primary.withValues(alpha: 0.20)
-                            : Colors.white.withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: themeState.primary.withValues(
-                            alpha: isDark ? 0.35 : 0.25,
+                      const Gap(8),
+                      Flexible(
+                        child: Text(
+                          "• ${l10n.currentPrayerLabel(currentPrayerLocalized)}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark
+                                ? Colors.grey.shade400
+                                : Colors.grey.shade600,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            PrayerTimeHelper.getPrayerIcon(nextPrayer),
-                            size: 14,
-                            color: themeState.primary,
-                          ),
-                          const Gap(5),
-                          Text(
-                            l10n.nextPrayerLabel(nextPrayerLocalized),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: themeState.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Gap(8),
-                    Text(
-                      "• ${l10n.currentPrayerLabel(currentPrayerLocalized)}",
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? Colors.grey.shade400
-                            : Colors.grey.shade600,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                if (nextPrayerArabic.isNotEmpty)
+                if (nextPrayerArabic.isNotEmpty) ...[
+                  const Gap(8),
                   Text(
                     nextPrayerArabic,
                     style: TextStyle(
@@ -234,6 +241,7 @@ class _PrayerHeroCardState extends State<PrayerHeroCard> {
                           : themeState.primary.withValues(alpha: 0.8),
                     ),
                   ),
+                ],
               ],
             ),
 

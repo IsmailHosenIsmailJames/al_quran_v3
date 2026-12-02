@@ -597,5 +597,15 @@
   "exactAlarmPermission": "துல்லியமான அலாரங்கள்",
   "exactAlarmPermissionDesc": "தொழுகை நேரங்களில் துல்லியமாக அறிவிப்புகளைத் தூண்டுகிறது",
   "appDefaultTone": "செயலியின் இயல்புநிலை ஒலி",
-  "systemAlarmTone": "கணினி அலாரம் ஒலி"
+  "systemAlarmTone": "கணினி அலாரம் ஒலி",
+  "customCoordinatesOrAddress": "தனிப்பயன் ஆயத்தொலைவுகள் / முகவரி",
+  "customCoordinatesOrAddressDesc": "முகவரியைத் தேடவும் அல்லது அட்சரேகை & தீர்க்கரேகையை உள்ளிடவும்",
+  "addressOrTownHint": "முகவரி அல்லது நகரத்தின் பெயர்",
+  "latitudeRangeLabel": "அட்சரேகை (-90..90)",
+  "longitudeRangeLabel": "தீர்க்கரேகை (-180..180)",
+  "optionalCityLabelHint": "விருப்ப நகரம் / பெயர்",
+  "invalidLatitudeError": "அட்சரேகை -90 முதல் 90 வரை இருக்க வேண்டும்",
+  "invalidLongitudeError": "தீர்க்கரேகை -180 முதல் 180 வரை இருக்க வேண்டும்",
+  "lowCompassAccuracyCalibration": "திசைகாட்டி துல்லியம் குறைவு — அளவீடு செய்ய தொலைபேசியை 8 வடிவில் அசைக்கவும்",
+  "distanceLabel": "தூரம்"
 }

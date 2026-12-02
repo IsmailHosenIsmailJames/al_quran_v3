@@ -2033,4 +2033,37 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Tono de alarma del sistema';
+
+  @override
+  String get customCoordinatesOrAddress =>
+      'Coordenadas personalizadas / Dirección';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Buscar una dirección o ingresar latitud y longitud';
+
+  @override
+  String get addressOrTownHint => 'Dirección o nombre de ciudad';
+
+  @override
+  String get latitudeRangeLabel => 'Lat (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Lon (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Ciudad / etiqueta opcional';
+
+  @override
+  String get invalidLatitudeError => 'La latitud debe estar entre -90 y 90';
+
+  @override
+  String get invalidLongitudeError => 'La longitud debe estar entre -180 y 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Baja precisión de brújula — mueve el teléfono en forma de 8 para calibrar';
+
+  @override
+  String get distanceLabel => 'Distancia';
 }

@@ -1,3 +1,4 @@
+import "package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_remote_datasource.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
@@ -14,6 +15,7 @@ class MushafCubit extends Cubit<MushafState> {
   final GetMushafBasePathUseCase getBasePathUseCase;
 
   int? _pendingInitialPage;
+  int _checkRequestId = 0;
 
   MushafCubit({
     required this.checkDownloadedUseCase,
@@ -30,21 +32,29 @@ class MushafCubit extends Cubit<MushafState> {
     if (initialPage != null) {
       _pendingInitialPage = initialPage.clamp(1, MushafPageHelper.totalPages);
     }
+    final int requestId = ++_checkRequestId;
     emit(state.copyWith(isChecking: true, hasError: false, errorMessage: ""));
     try {
       final isDownloaded = await checkDownloadedUseCase();
+      if (isClosed || requestId != _checkRequestId) return;
+
       final basePath = await getBasePathUseCase();
+      if (isClosed || requestId != _checkRequestId) return;
+
       int lastPage = 1;
       if (isDownloaded) {
         if (_pendingInitialPage != null) {
           lastPage = _pendingInitialPage!;
+          _pendingInitialPage = null;
         } else {
           lastPage = await getLastPageUseCase();
+          if (isClosed || requestId != _checkRequestId) return;
           if (lastPage < 1 || lastPage > MushafPageHelper.totalPages) {
             lastPage = 1;
           }
         }
       }
+      if (isClosed || requestId != _checkRequestId) return;
       emit(
         state.copyWith(
           isChecking: false,
@@ -56,6 +66,7 @@ class MushafCubit extends Cubit<MushafState> {
         ),
       );
     } catch (e) {
+      if (isClosed || requestId != _checkRequestId) return;
       emit(
         state.copyWith(
           isChecking: false,
@@ -81,6 +92,7 @@ class MushafCubit extends Cubit<MushafState> {
     try {
       await downloadUseCase(
         onProgress: (progress, status) {
+          if (isClosed) return;
           final isExtracting = progress >= 0.5;
           emit(
             state.copyWith(
@@ -91,9 +103,13 @@ class MushafCubit extends Cubit<MushafState> {
           );
         },
       );
+      if (isClosed) return;
 
       final basePath = await getBasePathUseCase();
+      if (isClosed) return;
       final lastPage = _pendingInitialPage ?? await getLastPageUseCase();
+      if (isClosed) return;
+      _pendingInitialPage = null;
       final safePage = lastPage.clamp(1, MushafPageHelper.totalPages);
 
       emit(
@@ -107,7 +123,20 @@ class MushafCubit extends Cubit<MushafState> {
           errorMessage: "",
         ),
       );
+    } on MushafDownloadCancelledException {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          isDownloading: false,
+          isExtracting: false,
+          downloadProgress: 0.0,
+          downloadStatus: "",
+          hasError: false,
+          errorMessage: "",
+        ),
+      );
     } catch (e) {
+      if (isClosed) return;
       emit(
         state.copyWith(
           isDownloading: false,
@@ -121,8 +150,24 @@ class MushafCubit extends Cubit<MushafState> {
     }
   }
 
+  void cancelDownload() {
+    downloadUseCase.cancel();
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        isDownloading: false,
+        isExtracting: false,
+        downloadProgress: 0.0,
+        downloadStatus: "",
+        hasError: false,
+        errorMessage: "",
+      ),
+    );
+  }
+
   Future<void> deleteMushaf() async {
     await deleteUseCase();
+    if (isClosed) return;
     emit(
       state.copyWith(
         dataReady: false,
@@ -139,6 +184,7 @@ class MushafCubit extends Cubit<MushafState> {
   Future<void> setPage(int page) async {
     final safePage = page.clamp(1, MushafPageHelper.totalPages);
     await saveLastPageUseCase(safePage);
+    if (isClosed) return;
     emit(state.copyWith(currentPage: safePage));
   }
 

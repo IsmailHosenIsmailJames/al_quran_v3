@@ -2018,4 +2018,36 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Sistem siqnal səsi';
+
+  @override
+  String get customCoordinatesOrAddress => 'Xüsusi Koordinatlar / Ünvan';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Ünvan axtarın və ya enlik və uzunluq daxil edin';
+
+  @override
+  String get addressOrTownHint => 'Ünvan və ya şəhər adı';
+
+  @override
+  String get latitudeRangeLabel => 'Enlik (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Uzunluq (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'İstəyə bağlı şəhər / etiket';
+
+  @override
+  String get invalidLatitudeError => 'Enlik -90 ilə 90 arasında olmalıdır';
+
+  @override
+  String get invalidLongitudeError => 'Uzunluq -180 ilə 180 arasında olmalıdır';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Kompas dəqiqliyi aşağıdır — kalibrləmək üçün telefonu 8 şəklində hərəkət etdirin';
+
+  @override
+  String get distanceLabel => 'Məsafə';
 }

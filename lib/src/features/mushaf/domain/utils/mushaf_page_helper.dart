@@ -227,4 +227,33 @@ class MushafPageHelper {
 
     return list;
   }
+
+  /// Computes the opening Surah number entering each page in `quran_pages.json`.
+  ///
+  /// For every page `i`, the opening Surah is the active Surah left at the end
+  /// of page `i - 1`, ensuring multi-Surah pages tag their initial lines with
+  /// the preceding Surah until a mid-page `surah_name` banner switches context.
+  static List<int> computePageOpeningSurahNumbers(List<dynamic> pagesJson) {
+    final List<int> result = List<int>.filled(pagesJson.length, 1);
+    int activeSurah = 1;
+
+    for (int p = 0; p < pagesJson.length; p++) {
+      result[p] = activeSurah;
+      final dynamic pageObj = pagesJson[p];
+      if (pageObj is! Map) continue;
+      final dynamic lines = pageObj["lines"];
+      if (lines is! List) continue;
+      for (final dynamic line in lines) {
+        if (line is Map && line["line_type"] == "surah_name") {
+          final dynamic sn = line["surah_number"];
+          final int? parsed = sn is int ? sn : int.tryParse(sn?.toString() ?? "");
+          if (parsed != null && parsed >= 1 && parsed <= 114) {
+            activeSurah = parsed;
+          }
+        }
+      }
+    }
+
+    return result;
+  }
 }

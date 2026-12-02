@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:adhan_dart/adhan_dart.dart";
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
@@ -30,10 +32,23 @@ class TimeListOfPrayers extends StatefulWidget {
 }
 
 class _TimeListOfPrayersState extends State<TimeListOfPrayers> {
+  Timer? _minuteRefreshTimer;
+
   @override
   void initState() {
     super.initState();
     _checkLocationPermissionAndUpdate();
+    _minuteRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _minuteRefreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _checkLocationPermissionAndUpdate() async {
@@ -65,143 +80,138 @@ class _TimeListOfPrayersState extends State<TimeListOfPrayers> {
           return const LocationAcquire();
         }
 
-        return StreamBuilder(
-          stream: Stream.periodic(const Duration(seconds: 30)),
-          builder: (context, snapshot) {
-            final DateTime now = DateTime.now();
-            final PrayerTimes prayerTimes = PrayerTimes(
-              date: now,
-              coordinates: Coordinates(
-                locationState.latLon!.latitude,
-                locationState.latLon!.longitude,
-              ),
-              calculationParameters:
-                  locationState.calculationMethod ??
-                        CalculationMethodParameters.muslimWorldLeague()
-                    ..madhab = locationState.madhab ?? Madhab.shafi,
-            );
+        final DateTime now = DateTime.now();
+        final methodEnum =
+            locationState.calculationMethod?.method ??
+            CalculationMethodEnum.muslimWorldLeague;
+        final calcParams = CalculationMethodParameters.fromEnum(methodEnum)
+          ..madhab = locationState.madhab ?? Madhab.shafi;
 
-            if (isLandscapeDashboard) {
-              return Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1100),
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                    ).copyWith(top: mediaQueryData.padding.top + 8, bottom: 40),
+        final PrayerTimes prayerTimes = PrayerTimes(
+          date: now,
+          coordinates: Coordinates(
+            locationState.latLon!.latitude,
+            locationState.latLon!.longitude,
+          ),
+          calculationParameters: calcParams,
+          precision: true,
+        );
+
+        if (isLandscapeDashboard) {
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100),
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                ).copyWith(top: mediaQueryData.padding.top + 8, bottom: 40),
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Left Column: Location, Date & Live Countdown
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              children: [
-                                _buildTopHeader(
-                                  context,
-                                  locationState,
-                                  prayerTimes,
-                                  themeState,
-                                  isDark,
-                                  l10n,
-                                ),
-                                const Gap(10),
-                                _buildDateAndConfigRow(
-                                  context,
-                                  locationState,
-                                  prayerTimes,
-                                  themeState,
-                                  isDark,
-                                  l10n,
-                                ),
-                                const Gap(12),
-                                PrayerHeroCard(prayerTimes: prayerTimes),
-                              ],
+                      // Left Column: Location, Date & Live Countdown
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          children: [
+                            _buildTopHeader(
+                              context,
+                              locationState,
+                              prayerTimes,
+                              themeState,
+                              isDark,
+                              l10n,
                             ),
-                          ),
-                          const Gap(14),
+                            const Gap(10),
+                            _buildDateAndConfigRow(
+                              context,
+                              locationState,
+                              prayerTimes,
+                              themeState,
+                              isDark,
+                              l10n,
+                            ),
+                            const Gap(12),
+                            PrayerHeroCard(prayerTimes: prayerTimes),
+                          ],
+                        ),
+                      ),
+                      const Gap(14),
 
-                          // Right Column: 5 Prayers Strip, Forbidden Times, Fasting Row
-                          Expanded(
-                            flex: 5,
-                            child: Column(
-                              children: [
-                                PrayerTimesHorizontalCard(
-                                  prayerTimes: prayerTimes,
-                                ),
-                                const Gap(12),
-                                ForbiddenPrayerTimesCard(
-                                  prayerTimes: prayerTimes,
-                                ),
-                                const Gap(12),
-                                FastingSunnahCard(prayerTimes: prayerTimes),
-                              ],
-                            ),
-                          ),
-                        ],
+                      // Right Column: 5 Prayers Strip, Forbidden Times, Fasting Row
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          children: [
+                            PrayerTimesHorizontalCard(prayerTimes: prayerTimes),
+                            const Gap(12),
+                            ForbiddenPrayerTimesCard(prayerTimes: prayerTimes),
+                            const Gap(12),
+                            FastingSunnahCard(prayerTimes: prayerTimes),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                ),
-              );
-            }
-
-            // Portrait Mode Flow
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 700),
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                  ).copyWith(top: mediaQueryData.padding.top + 10, bottom: 120),
-                  children: [
-                    // Top App Header: Location & Action Buttons
-                    _buildTopHeader(
-                      context,
-                      locationState,
-                      prayerTimes,
-                      themeState,
-                      isDark,
-                      l10n,
-                    ),
-
-                    const Gap(10),
-
-                    // Date & Quick Configuration Pill Row
-                    _buildDateAndConfigRow(
-                      context,
-                      locationState,
-                      prayerTimes,
-                      themeState,
-                      isDark,
-                      l10n,
-                    ),
-
-                    const Gap(14),
-
-                    // Live Next Prayer Hero Card
-                    PrayerHeroCard(prayerTimes: prayerTimes),
-
-                    const Gap(14),
-
-                    // Compact Horizontal 5-Prayer Card
-                    PrayerTimesHorizontalCard(prayerTimes: prayerTimes),
-
-                    const Gap(14),
-
-                    // Forbidden Prayer Times Card
-                    ForbiddenPrayerTimesCard(prayerTimes: prayerTimes),
-
-                    const Gap(14),
-
-                    // Fasting & Voluntary 3-Column Row (Suhur End, Iftar Start, Tahajjud Start)
-                    FastingSunnahCard(prayerTimes: prayerTimes),
-                  ],
-                ),
+                ],
               ),
-            );
-          },
+            ),
+          );
+        }
+
+        // Portrait Mode Flow
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 700),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+              ).copyWith(top: mediaQueryData.padding.top + 10, bottom: 120),
+              children: [
+                // Top App Header: Location & Action Buttons
+                _buildTopHeader(
+                  context,
+                  locationState,
+                  prayerTimes,
+                  themeState,
+                  isDark,
+                  l10n,
+                ),
+
+                const Gap(10),
+
+                // Date & Quick Configuration Pill Row
+                _buildDateAndConfigRow(
+                  context,
+                  locationState,
+                  prayerTimes,
+                  themeState,
+                  isDark,
+                  l10n,
+                ),
+
+                const Gap(14),
+
+                // Live Next Prayer Hero Card
+                PrayerHeroCard(prayerTimes: prayerTimes),
+
+                const Gap(14),
+
+                // Compact Horizontal 5-Prayer Card
+                PrayerTimesHorizontalCard(prayerTimes: prayerTimes),
+
+                const Gap(14),
+
+                // Forbidden Prayer Times Card
+                ForbiddenPrayerTimesCard(prayerTimes: prayerTimes),
+
+                const Gap(14),
+
+                // Fasting & Voluntary 3-Column Row (Suhur End, Iftar Start, Tahajjud Start)
+                FastingSunnahCard(prayerTimes: prayerTimes),
+              ],
+            ),
+          ),
         );
       },
     );

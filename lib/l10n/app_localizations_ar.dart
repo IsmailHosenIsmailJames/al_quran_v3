@@ -2008,4 +2008,36 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'نغمة منبه النظام';
+
+  @override
+  String get customCoordinatesOrAddress => 'إحداثيات مخصصة / عنوان';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'ابحث عن عنوان أو أدخل خط العرض وخط الطول';
+
+  @override
+  String get addressOrTownHint => 'العنوان أو اسم المدينة';
+
+  @override
+  String get latitudeRangeLabel => 'خط العرض (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'خط الطول (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'المدينة / التسمية (اختياري)';
+
+  @override
+  String get invalidLatitudeError => 'يجب أن يكون خط العرض بين -90 و 90';
+
+  @override
+  String get invalidLongitudeError => 'يجب أن يكون خط الطول بين -180 و 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'دقة البوصلة منخفضة — حرّك الهاتف على شكل رقم 8 للمعايرة';
+
+  @override
+  String get distanceLabel => 'المسافة';
 }

@@ -2012,4 +2012,37 @@ class AppLocalizationsKk extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Жүйелік оятқыш дыбысы';
+
+  @override
+  String get customCoordinatesOrAddress => 'Арнаулы координаттар / Мекенжай';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Мекенжайды іздеңіз немесе ендік пен бойлықты енгізіңіз';
+
+  @override
+  String get addressOrTownHint => 'Мекенжай немесе қала атауы';
+
+  @override
+  String get latitudeRangeLabel => 'Ендік (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Бойлық (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Қосымша қала / белгі';
+
+  @override
+  String get invalidLatitudeError => 'Ендік -90 мен 90 аралығында болуы керек';
+
+  @override
+  String get invalidLongitudeError =>
+      'Бойлық -180 мен 180 аралығында болуы керек';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Компас дәлдігі төмен — калибрлеу үшін телефонды 8 пішінінде қозғалтыңыз';
+
+  @override
+  String get distanceLabel => 'Қашықтық';
 }

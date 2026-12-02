@@ -1937,4 +1937,34 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get systemAlarmTone => '系统闹钟铃声';
+
+  @override
+  String get customCoordinatesOrAddress => '自定义坐标 / 地址';
+
+  @override
+  String get customCoordinatesOrAddressDesc => '搜索地址或输入经纬度';
+
+  @override
+  String get addressOrTownHint => '地址或城镇名称';
+
+  @override
+  String get latitudeRangeLabel => '纬度 (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => '经度 (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => '可选城市 / 标签';
+
+  @override
+  String get invalidLatitudeError => '纬度必须在 -90 到 90 之间';
+
+  @override
+  String get invalidLongitudeError => '经度必须在 -180 到 180 之间';
+
+  @override
+  String get lowCompassAccuracyCalibration => '指南针精度较低 — 请将手机按“8”字形晃动进行校准';
+
+  @override
+  String get distanceLabel => '距离';
 }

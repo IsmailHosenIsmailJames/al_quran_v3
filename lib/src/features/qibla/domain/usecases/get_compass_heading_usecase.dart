@@ -10,4 +10,8 @@ class GetCompassHeadingUseCase {
   Stream<double?> call() {
     return _repository.getCompassHeadingStream();
   }
+
+  Stream<CompassReading?> readingStream() {
+    return _repository.getCompassReadingStream();
+  }
 }

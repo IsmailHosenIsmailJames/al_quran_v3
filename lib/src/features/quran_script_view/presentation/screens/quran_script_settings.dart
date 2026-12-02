@@ -18,7 +18,9 @@ import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_state.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
+import "package:hive_ce_flutter/hive_flutter.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_state.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/ayah_by_ayah/ayah_by_ayah_card.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/preview/script_selection_segment_button.dart";
@@ -200,6 +202,18 @@ class QuranScriptSettings extends StatelessWidget {
           InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () {
+              try {
+                context
+                    .read<AyahByAyahInScrollInfoCubit>()
+                    .setPreferMushafView(true);
+              } catch (_) {
+                if (Hive.isBoxOpen("user")) {
+                  Hive.box("user").put(
+                    AyahByAyahInScrollInfoCubit.preferMushafViewKey,
+                    true,
+                  );
+                }
+              }
               final targetPage =
                   currentPage ??
                   getPageNumber(context.read<QuranViewCubit>().state.ayahKey) ??
@@ -235,13 +249,50 @@ class QuranScriptSettings extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          appLocalizations.mushaf,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? Colors.white : Colors.grey.shade900,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                appLocalizations.mushaf,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? Colors.white
+                                      : Colors.grey.shade900,
+                                ),
+                              ),
+                            ),
+                            if (Hive.isBoxOpen("user") &&
+                                Hive.box("user").get(
+                                      AyahByAyahInScrollInfoCubit
+                                          .preferMushafViewKey,
+                                      defaultValue: false,
+                                    ) ==
+                                    true) ...[
+                              const Gap(6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: themeState.primary.withValues(
+                                    alpha: 0.16,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  "Default",
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: themeState.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         Text(
                           appLocalizations.madani15Line,

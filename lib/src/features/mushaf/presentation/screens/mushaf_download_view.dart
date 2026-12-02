@@ -15,7 +15,7 @@ class MushafDownloadView extends StatelessWidget {
   const MushafDownloadView({super.key});
 
   static const String _previewImageUrl =
-      "https://github.com/IsmailHosenIsmailJames/al_quran_mushaf/releases/download/v1.0.0/WhatsApp.Image.2026-02-20.at.16.11.16.jpeg";
+      "https://pub-c7e31c0be2124376a054e24302b00a4b.r2.dev/mushaf/preview.jpeg";
 
   @override
   Widget build(BuildContext context) {
@@ -285,6 +285,25 @@ class MushafDownloadView extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
             ),
+            if (!isExtracting) ...[
+              const Gap(12),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFDC2626),
+                  side: BorderSide(
+                    color: const Color(0xFFDC2626).withValues(alpha: 0.45),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () {
+                  context.read<MushafCubit>().cancelDownload();
+                },
+                icon: const Icon(Icons.cancel_outlined, size: 18),
+                label: Text(l10n.cancel),
+              ),
+            ],
           ],
         ),
       );
@@ -394,7 +413,7 @@ class MushafDownloadView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  "~55 MB",
+                  "~49 MB",
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,

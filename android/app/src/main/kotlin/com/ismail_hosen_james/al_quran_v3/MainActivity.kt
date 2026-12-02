@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.GeomagneticField
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -20,6 +21,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.roundToInt
 
 class MainActivity : AudioServiceActivity() {
     private val CHANNEL = "com.ismail_hosen_james.al_quran_v3/ringtone"
@@ -32,6 +34,8 @@ class MainActivity : AudioServiceActivity() {
     private var audioFocusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var ringtoneWatchRunnable: Runnable? = null
+    private var fadeInRunnable: Runnable? = null
+    private var previousAlarmVolume: Int? = null
 
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
@@ -79,6 +83,12 @@ class MainActivity : AudioServiceActivity() {
                     }
                     "createOrUpdateNotificationChannel" -> {
                         createOrUpdateNotificationChannel(call, result)
+                    }
+                    "deleteNotificationChannel" -> {
+                        deleteNotificationChannel(call, result)
+                    }
+                    "getMagneticDeclination" -> {
+                        getMagneticDeclination(call, result)
                     }
                     "canUseFullScreenIntent" -> {
                         canUseFullScreenIntent(result)
@@ -167,7 +177,8 @@ class MainActivity : AudioServiceActivity() {
         val uriStr = call.argument<String>("uri")
         val isAlarm = call.argument<Boolean>("isAlarm") ?: false
         val loop = call.argument<Boolean>("loop") ?: false
-        val volume = call.argument<Double>("volume") ?: 1.0
+        val enforceVolume = call.argument<Boolean>("enforceVolume") ?: false
+        val volume = (call.argument<Double>("volume") ?: 1.0).coerceIn(0.05, 1.0)
 
         Thread {
             try {
@@ -179,6 +190,20 @@ class MainActivity : AudioServiceActivity() {
                 }
 
                 val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+                // Enforce alarm stream volume when configured so alarms are audible
+                // even when system alarm or media volume was turned low.
+                if (isAlarm && enforceVolume) {
+                    try {
+                        val maxAlarmVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                        val currentAlarmVol = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+                        val targetStreamVol = (maxAlarmVol * volume).roundToInt().coerceIn(1, maxAlarmVol)
+                        previousAlarmVolume = currentAlarmVol
+                        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetStreamVol, 0)
+                    } catch (_: Exception) {
+                        previousAlarmVolume = null
+                    }
+                }
 
                 val audioAttributes = AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -208,24 +233,42 @@ class MainActivity : AudioServiceActivity() {
 
                 val isAdhan = uriStr == "adhan" || uriStr == "resource://raw/adhan"
                 val isDefault = uriStr.isNullOrEmpty() || uriStr == "default" || uriStr == "default_sound" || uriStr == "resource://raw/notification_sound"
+                val targetVol = volume.toFloat()
 
                 if (isAdhan || isDefault) {
                     val resName = if (isAdhan) "adhan" else "notification_sound"
                     val rawResId = resources.getIdentifier(resName, "raw", packageName)
                     if (rawResId != 0) {
-                        currentMediaPlayer = MediaPlayer.create(this@MainActivity, rawResId)?.apply {
-                            setAudioAttributes(audioAttributes)
-                            setVolume(volume.toFloat(), volume.toFloat())
-                            isLooping = loop
-                            setOnCompletionListener {
+                        val afd = resources.openRawResourceFd(rawResId)
+                        if (afd != null) {
+                            val player = MediaPlayer()
+                            try {
+                                // Set AudioAttributes BEFORE setDataSource/prepare so Android
+                                // routes playback through STREAM_ALARM rather than STREAM_MUSIC.
+                                player.setAudioAttributes(audioAttributes)
+                                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                            } finally {
+                                afd.close()
+                            }
+                            player.isLooping = loop
+                            val initialVol = if (isAlarm && loop) (targetVol * 0.2f).coerceAtLeast(0.1f) else targetVol
+                            player.setVolume(initialVol, initialVol)
+                            player.setOnCompletionListener {
                                 if (!loop) {
                                     stopRingtone(notifyFlutter = true)
                                 }
                             }
-                            start()
+                            player.prepare()
+                            player.start()
+                            currentMediaPlayer = player
+
+                            if (isAlarm && loop) {
+                                startAlarmFadeIn(targetVol)
+                            }
+
+                            runOnUiThread { result.success(true) }
+                            return@Thread
                         }
-                        runOnUiThread { result.success(true) }
-                        return@Thread
                     }
                 }
 
@@ -242,9 +285,12 @@ class MainActivity : AudioServiceActivity() {
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         this.isLooping = loop
-                        this.volume = volume.toFloat()
+                        this.volume = if (isAlarm && loop) (targetVol * 0.2f).coerceAtLeast(0.1f) else targetVol
                     }
                     play()
+                }
+                if (isAlarm && loop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentRingtone != null) {
+                    startAlarmFadeIn(targetVol)
                 }
                 if (!loop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && currentRingtone != null) {
                     val watcher = object : Runnable {
@@ -267,10 +313,42 @@ class MainActivity : AudioServiceActivity() {
         }.start()
     }
 
+    private fun startAlarmFadeIn(targetVol: Float) {
+        fadeInRunnable?.let { mainHandler.removeCallbacks(it) }
+        val steps = 10
+        var step = 1
+        val runnable = object : Runnable {
+            override fun run() {
+                if (currentMediaPlayer == null && currentRingtone == null) {
+                    fadeInRunnable = null
+                    return
+                }
+                val fraction = (step.toFloat() / steps.toFloat()).coerceIn(0.2f, 1.0f)
+                val v = targetVol * fraction
+                try {
+                    currentMediaPlayer?.setVolume(v, v)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        currentRingtone?.volume = v
+                    }
+                } catch (_: Exception) {}
+                if (step < steps) {
+                    step++
+                    mainHandler.postDelayed(this, 250)
+                } else {
+                    fadeInRunnable = null
+                }
+            }
+        }
+        fadeInRunnable = runnable
+        mainHandler.postDelayed(runnable, 250)
+    }
+
     private fun stopRingtone(notifyFlutter: Boolean = false) {
         val hadActiveAudio = currentRingtone != null || currentMediaPlayer != null
         ringtoneWatchRunnable?.let { mainHandler.removeCallbacks(it) }
         ringtoneWatchRunnable = null
+        fadeInRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeInRunnable = null
 
         try {
             currentRingtone?.stop()
@@ -282,6 +360,14 @@ class MainActivity : AudioServiceActivity() {
             currentMediaPlayer?.release()
             currentMediaPlayer = null
         } catch (_: Exception) {}
+
+        previousAlarmVolume?.let { prevVol ->
+            previousAlarmVolume = null
+            try {
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, prevVol, 0)
+            } catch (_: Exception) {}
+        }
 
         try {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -379,43 +465,11 @@ class MainActivity : AudioServiceActivity() {
         val channelName = call.argument<String>("channelName") ?: "Prayer Reminders"
         val soundUriStr = call.argument<String>("soundUri")
         val isAlarm = call.argument<Boolean>("isAlarm") ?: false
+        val playSound = call.argument<Boolean>("playSound") ?: true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-                val soundUri: Uri = when {
-                    soundUriStr == "adhan" || soundUriStr == "resource://raw/adhan" -> {
-                        val rawResId = resources.getIdentifier("adhan", "raw", packageName)
-                        if (rawResId != 0) {
-                            Uri.parse("android.resource://$packageName/$rawResId")
-                        } else {
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        }
-                    }
-                    soundUriStr.isNullOrEmpty() || soundUriStr == "default" || soundUriStr == "default_sound" || soundUriStr == "resource://raw/notification_sound" -> {
-                        val rawResId = resources.getIdentifier("notification_sound", "raw", packageName)
-                        if (rawResId != 0) {
-                            Uri.parse("android.resource://$packageName/$rawResId")
-                        } else {
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        }
-                    }
-                    soundUriStr == "system_alarm" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    soundUriStr == "system_ringtone" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                    soundUriStr == "system_notification" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    else -> Uri.parse(soundUriStr)
-                }
-
-                val audioAttributes = AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(if (isAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION)
-                    .apply {
-                        if (isAlarm) {
-                            setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
-                        }
-                    }
-                    .build()
 
                 // If channel exists, delete before recreating to ensure sound update is applied by Android OS
                 val existingChannel = notificationManager.getNotificationChannel(channelKey)
@@ -429,8 +483,45 @@ class MainActivity : AudioServiceActivity() {
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = if (isAlarm) "Full-screen alarm for prayer times" else "Notifications for prayer time reminders"
-                    setSound(soundUri, audioAttributes)
-                    enableVibration(true)
+                    if (playSound) {
+                        val soundUri: Uri = when {
+                            soundUriStr == "adhan" || soundUriStr == "resource://raw/adhan" -> {
+                                val rawResId = resources.getIdentifier("adhan", "raw", packageName)
+                                if (rawResId != 0) {
+                                    Uri.parse("android.resource://$packageName/$rawResId")
+                                } else {
+                                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                }
+                            }
+                            soundUriStr.isNullOrEmpty() || soundUriStr == "default" || soundUriStr == "default_sound" || soundUriStr == "resource://raw/notification_sound" -> {
+                                val rawResId = resources.getIdentifier("notification_sound", "raw", packageName)
+                                if (rawResId != 0) {
+                                    Uri.parse("android.resource://$packageName/$rawResId")
+                                } else {
+                                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                                }
+                            }
+                            soundUriStr == "system_alarm" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            soundUriStr == "system_ringtone" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                            soundUriStr == "system_notification" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                            else -> Uri.parse(soundUriStr)
+                        }
+
+                        val audioAttributes = AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setUsage(if (isAlarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION)
+                            .apply {
+                                if (isAlarm) {
+                                    setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
+                                }
+                            }
+                            .build()
+                        setSound(soundUri, audioAttributes)
+                        enableVibration(true)
+                    } else {
+                        setSound(null, null)
+                        enableVibration(false)
+                    }
                     enableLights(true)
                     setShowBadge(true)
                     if (isAlarm) {
@@ -445,6 +536,33 @@ class MainActivity : AudioServiceActivity() {
             }
         } else {
             result.success(true)
+        }
+    }
+
+    private fun deleteNotificationChannel(call: MethodCall, result: MethodChannel.Result) {
+        val channelKey = call.argument<String>("channelKey")
+        if (channelKey.isNullOrEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            result.success(false)
+            return
+        }
+        try {
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            notificationManager.deleteNotificationChannel(channelKey)
+            result.success(true)
+        } catch (_: Exception) {
+            result.success(false)
+        }
+    }
+
+    private fun getMagneticDeclination(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            val lat = (call.argument<Double>("latitude") ?: 0.0).toFloat()
+            val lon = (call.argument<Double>("longitude") ?: 0.0).toFloat()
+            val alt = (call.argument<Double>("altitude") ?: 0.0).toFloat()
+            val field = GeomagneticField(lat, lon, alt, System.currentTimeMillis())
+            result.success(field.declination.toDouble())
+        } catch (_: Exception) {
+            result.success(0.0)
         }
     }
 

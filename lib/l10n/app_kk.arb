@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Дәл оятқыштар",
   "exactAlarmPermissionDesc": "Намаз уақытында хабарландыруларды дәл жібереді",
   "appDefaultTone": "Қолданбаның әдепкі дыбысы",
-  "systemAlarmTone": "Жүйелік оятқыш дыбысы"
+  "systemAlarmTone": "Жүйелік оятқыш дыбысы",
+  "customCoordinatesOrAddress": "Арнаулы координаттар / Мекенжай",
+  "customCoordinatesOrAddressDesc": "Мекенжайды іздеңіз немесе ендік пен бойлықты енгізіңіз",
+  "addressOrTownHint": "Мекенжай немесе қала атауы",
+  "latitudeRangeLabel": "Ендік (-90..90)",
+  "longitudeRangeLabel": "Бойлық (-180..180)",
+  "optionalCityLabelHint": "Қосымша қала / белгі",
+  "invalidLatitudeError": "Ендік -90 мен 90 аралығында болуы керек",
+  "invalidLongitudeError": "Бойлық -180 мен 180 аралығында болуы керек",
+  "lowCompassAccuracyCalibration": "Компас дәлдігі төмен — калибрлеу үшін телефонды 8 пішінінде қозғалтыңыз",
+  "distanceLabel": "Қашықтық"
 }

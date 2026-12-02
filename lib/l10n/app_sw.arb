@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Kengele Sahihi",
   "exactAlarmPermissionDesc": "Hutoa arifa kwa usahihi wakati wa sala",
   "appDefaultTone": "Mlio Chaguomsingi wa Programu",
-  "systemAlarmTone": "Mlio wa Kengele ya Mfumo"
+  "systemAlarmTone": "Mlio wa Kengele ya Mfumo",
+  "customCoordinatesOrAddress": "Kuratibu Maalum / Anwani",
+  "customCoordinatesOrAddressDesc": "Tafuta anwani au weka latitudo na longitudo",
+  "addressOrTownHint": "Anwani au jina la mji",
+  "latitudeRangeLabel": "Lat (-90..90)",
+  "longitudeRangeLabel": "Lon (-180..180)",
+  "optionalCityLabelHint": "Mji / jina la hiari",
+  "invalidLatitudeError": "Latitudo lazima iwe kati ya -90 na 90",
+  "invalidLongitudeError": "Longitudo lazima iwe kati ya -180 na 180",
+  "lowCompassAccuracyCalibration": "Usahihi wa dira uko chini — zungusha simu kwa umbo la 8 kurekebisha",
+  "distanceLabel": "Umbali"
 }

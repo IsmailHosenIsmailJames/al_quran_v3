@@ -890,5 +890,15 @@
   "exactAlarmPermission": "সঠিক অ্যালার্ম",
   "exactAlarmPermissionDesc": "নামাজের নির্ধারিত সময়ে নিখুঁতভাবে অ্যালার্ম চালু করে",
   "appDefaultTone": "অ্যাপ ডিফল্ট টোন",
-  "systemAlarmTone": "সিস্টেম অ্যালার্ম টোন"
+  "systemAlarmTone": "সিস্টেম অ্যালার্ম টোন",
+  "customCoordinatesOrAddress": "কাস্টম স্থানাঙ্ক / ঠিকানা",
+  "customCoordinatesOrAddressDesc": "ঠিকানা খুঁজুন অথবা অক্ষাংশ ও দ্রাঘিমাংশ লিখুন",
+  "addressOrTownHint": "ঠিকানা বা এলাকার নাম",
+  "latitudeRangeLabel": "অক্ষাংশ (-৯০..৯০)",
+  "longitudeRangeLabel": "দ্রাঘিমাংশ (-১৮০..১৮০)",
+  "optionalCityLabelHint": "ঐচ্ছিক শহর / নাম",
+  "invalidLatitudeError": "অক্ষাংশ -৯০ থেকে ৯০ এর মধ্যে হতে হবে",
+  "invalidLongitudeError": "দ্রাঘিমাংশ -১৮০ থেকে ১৮০ এর মধ্যে হতে হবে",
+  "lowCompassAccuracyCalibration": "কম্পাসের নির্ভুলতা কম — ক্যালিব্রেট করতে ফোনটি ৮-আকৃতিতে ঘোরান",
+  "distanceLabel": "দূরত্ব"
 }

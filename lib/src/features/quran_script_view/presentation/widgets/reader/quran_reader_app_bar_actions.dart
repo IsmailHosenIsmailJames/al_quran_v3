@@ -207,12 +207,15 @@ class QuranReaderViewModeButton extends StatelessWidget {
             final cubit = context.read<AyahByAyahInScrollInfoCubit>();
             switch (mode) {
               case ReaderViewMode.ayahByAyah:
+                cubit.setPreferMushafView(false);
                 if (!state.isAyahByAyah) cubit.setData(isAyahByAyah: true);
                 break;
               case ReaderViewMode.readingMode:
+                cubit.setPreferMushafView(false);
                 if (state.isAyahByAyah) cubit.setData(isAyahByAyah: false);
                 break;
               case ReaderViewMode.mushaf:
+                cubit.setPreferMushafView(true);
                 onOpenMushaf();
                 break;
             }
