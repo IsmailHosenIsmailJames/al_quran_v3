@@ -1865,7 +1865,26 @@ class AudioPlayerManager {
         },
       );
 
-      await player.setAudioSource(audioSource);
+      try {
+        await player.setAudioSource(audioSource);
+      } catch (cacheError) {
+        if (requestId != _playbackRequestId || _isBenignPlayerError(cacheError)) {
+          rethrow;
+        }
+        log(
+          "Cached word audio failed ($wordKey), retrying direct HTTPS: $cacheError",
+          name: "AudioPlayerManager",
+        );
+        final directSource = AudioSessionCoordinator.uriSource(
+          wordUrl,
+          id: "word:$wordKey",
+          title: "Word $wordKey",
+          album: "Word-by-Word Pronunciation",
+          artist: "Al Quran",
+          useCache: false,
+        );
+        await player.setAudioSource(directSource);
+      }
       if (requestId != _playbackRequestId) return;
       await player.play();
 

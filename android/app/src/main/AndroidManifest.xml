@@ -25,6 +25,7 @@
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon"
         android:label="Quran's Tafsir, Audio and Prayer"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:fullBackupContent="false"
         tools:replace="android:allowBackup,android:fullBackupContent">
