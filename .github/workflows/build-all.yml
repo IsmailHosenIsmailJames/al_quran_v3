@@ -293,33 +293,34 @@ jobs:
           $releaseDir = (Resolve-Path "build/windows/x64/runner/Release").Path
           $outDir = (Resolve-Path "dist/windows").Path
           $iconFile = (Resolve-Path "windows/runner/resources/app_icon.ico").Path
-          @"
-[Setup]
-AppId={{B9F6AC9B-F4A4-426C-9C75-82E3872E24AB}
-AppName=Al-Quran Tafsir Audio & Prayer
-AppVersion=$appVersion
-AppPublisher=MD. Ismail Hosen
-AppPublisherURL=https://github.com/IsmailHosenIsmailJames/al_quran_v3
-DefaultDirName={autopf}\Al-Quran
-DefaultGroupName=Al-Quran
-OutputDir=$outDir
-OutputBaseFilename=Al-Quran-$appVersion-windows-x64-setup
-SetupIconFile=$iconFile
-Compression=lzma2
-SolidCompression=yes
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-
-[Files]
-Source: "$releaseDir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{group}\Al-Quran"; Filename: "{app}\al_quran_v3.exe"
-Name: "{autodesktop}\Al-Quran"; Filename: "{app}\al_quran_v3.exe"
-
-[Run]
-Filename: "{app}\al_quran_v3.exe"; Description: "Launch Al-Quran"; Flags: nowait postinstall skipifsilent
-"@ | Set-Content -Encoding UTF8 $issPath
+          $issLines = @(
+            '[Setup]'
+            'AppId={{B9F6AC9B-F4A4-426C-9C75-82E3872E24AB}'
+            'AppName=Al-Quran Tafsir Audio & Prayer'
+            "AppVersion=$appVersion"
+            'AppPublisher=MD. Ismail Hosen'
+            'AppPublisherURL=https://github.com/IsmailHosenIsmailJames/al_quran_v3'
+            'DefaultDirName={autopf}\Al-Quran'
+            'DefaultGroupName=Al-Quran'
+            "OutputDir=$outDir"
+            "OutputBaseFilename=Al-Quran-$appVersion-windows-x64-setup"
+            "SetupIconFile=$iconFile"
+            'Compression=lzma2'
+            'SolidCompression=yes'
+            'ArchitecturesAllowed=x64compatible'
+            'ArchitecturesInstallIn64BitMode=x64compatible'
+            ''
+            '[Files]'
+            "Source: `"$releaseDir\*`"; DestDir: `"{app}`"; Flags: ignoreversion recursesubdirs createallsubdirs"
+            ''
+            '[Icons]'
+            'Name: "{group}\Al-Quran"; Filename: "{app}\al_quran_v3.exe"'
+            'Name: "{autodesktop}\Al-Quran"; Filename: "{app}\al_quran_v3.exe"'
+            ''
+            '[Run]'
+            'Filename: "{app}\al_quran_v3.exe"; Description: "Launch Al-Quran"; Flags: nowait postinstall skipifsilent'
+          )
+          $issLines | Set-Content -Encoding UTF8 $issPath
           $isccExe = if ($iscc.Path) { $iscc.Path } else { $iscc.FullName }
           & $isccExe $issPath
           if ($LASTEXITCODE -ne 0) {
