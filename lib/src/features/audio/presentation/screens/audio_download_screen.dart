@@ -1,5 +1,6 @@
 import "dart:developer";
 import "dart:io";
+import "dart:math" as math;
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
@@ -51,12 +52,15 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final reciterCubit = context.read<ReciterCubit>();
+      final audioDownloadCubit = context.read<AudioDownloadCubit>();
       final activeReciter = widget.reciterInfoModel ?? reciterCubit.state;
       if (widget.reciterInfoModel != null &&
           widget.reciterInfoModel!.normalizedLink !=
               reciterCubit.state.normalizedLink) {
         await reciterCubit.changeReciter(widget.reciterInfoModel!);
       }
+      await audioDownloadCubit.syncFromBackground();
+      if (!mounted) return;
       await _refreshAllCounts(activeReciter);
       if (!mounted) return;
 
@@ -131,15 +135,40 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
       _searchController.text.trim(),
     );
 
-    return BlocListener<ReciterCubit, ReciterInfoModel>(
-      listenWhen: (prev, curr) =>
-          "${prev.name}|${prev.style}" != "${curr.name}|${curr.style}",
-      listener: (context, reciter) {
-        final key = "${reciter.name}|${reciter.style}";
-        if (key != _loadedReciterKey) {
-          _refreshAllCounts(reciter);
-        }
-      },
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<ReciterCubit, ReciterInfoModel>(
+          listenWhen: (prev, curr) =>
+              "${prev.name}|${prev.style}" != "${curr.name}|${curr.style}",
+          listener: (context, reciter) {
+            final key = "${reciter.name}|${reciter.style}";
+            if (key != _loadedReciterKey) {
+              _refreshAllCounts(reciter);
+            }
+          },
+        ),
+        BlocListener<AudioDownloadCubit, AudioDownloadState>(
+          listener: (context, downloadState) {
+            final activeReciter = context.read<ReciterCubit>().state;
+            final activeKey = AudioPlayerManager.reciterStorageKey(activeReciter);
+            if (downloadState.reciterKey.isEmpty ||
+                downloadState.reciterKey == activeKey) {
+              if (downloadState.lastCompletedSurahId > 0) {
+                final doneSurah = allSurahs.cast<SurahInfoModel?>().firstWhere(
+                  (s) => s?.id == downloadState.lastCompletedSurahId,
+                  orElse: () => null,
+                );
+                if (doneSurah != null) {
+                  _refreshSingleSurahCount(activeReciter, doneSurah);
+                }
+              }
+              if (!downloadState.isDownloading && !downloadState.isBulkDownloading) {
+                _refreshAllCounts(activeReciter);
+              }
+            }
+          },
+        ),
+      ],
       child: Scaffold(
         appBar: AppBar(
           title: Text(
@@ -216,6 +245,12 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
         _buildSummaryCard(
           context: context,
           allSurahs: allSurahs,
+          l10n: l10n,
+          themeState: themeState,
+          isDark: isDark,
+        ),
+        _buildActiveDownloadBanner(
+          context: context,
           l10n: l10n,
           themeState: themeState,
           isDark: isDark,
@@ -299,7 +334,15 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
       ),
       child: BlocBuilder<AudioDownloadCubit, AudioDownloadState>(
         builder: (context, downloadState) {
-          final isBulk = AudioPlayerManager.isBulkDownloading;
+          final isBulk =
+              downloadState.isBulkDownloading ||
+              AudioPlayerManager.isBulkDownloading;
+          final completedBulkCount = downloadState.isBulkDownloading
+              ? downloadState.bulkCompletedSurahs
+              : AudioPlayerManager.bulkCompletedSurahs;
+          final totalBulkCount = downloadState.bulkTotalSurahs > 0
+              ? downloadState.bulkTotalSurahs
+              : AudioPlayerManager.bulkTotalSurahs;
           final bool canDownloadAll =
               completedSurahs < allSurahs.length &&
               !downloadState.isDownloading &&
@@ -386,7 +429,7 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
                             onPressed: AudioPlayerManager.cancelDownload,
                             icon: const Icon(Icons.cancel_outlined, size: 18),
                             label: Text(
-                              "${l10n.cancel} (${AudioPlayerManager.bulkCompletedSurahs}/${AudioPlayerManager.bulkTotalSurahs})",
+                              "${l10n.cancel} ($completedBulkCount/$totalBulkCount)",
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -525,14 +568,52 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
                     ],
                   ),
                   const Gap(2),
-                  Text(
-                    "${getSurahMeaning(context, surah.id)} • ${localizedNumber(context, downloadedCount)}/${l10n.ayahsCount(localizedNumber(context, surah.versesCount))}",
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark
-                          ? Colors.grey.shade400
-                          : Colors.grey.shade600,
-                    ),
+                  BlocBuilder<AudioDownloadCubit, AudioDownloadState>(
+                    buildWhen: (prev, curr) {
+                      final activeKey = AudioPlayerManager.reciterStorageKey(
+                        context.read<ReciterCubit>().state,
+                      );
+                      final prevMatch =
+                          prev.isDownloading &&
+                          prev.surahNumber == surah.id &&
+                          (prev.reciterKey.isEmpty ||
+                              prev.reciterKey == activeKey);
+                      final currMatch =
+                          curr.isDownloading &&
+                          curr.surahNumber == surah.id &&
+                          (curr.reciterKey.isEmpty ||
+                              curr.reciterKey == activeKey);
+                      return prevMatch != currMatch ||
+                          (currMatch &&
+                              prev.downloadedAyahs != curr.downloadedAyahs);
+                    },
+                    builder: (context, downloadState) {
+                      final activeKey = AudioPlayerManager.reciterStorageKey(
+                        context.read<ReciterCubit>().state,
+                      );
+                      final matchesReciter =
+                          downloadState.reciterKey.isEmpty ||
+                          downloadState.reciterKey == activeKey;
+                      final isDownloadingThis =
+                          downloadState.isDownloading &&
+                          matchesReciter &&
+                          downloadState.surahNumber == surah.id;
+                      final displayCount = isDownloadingThis
+                          ? math.max(
+                              downloadedCount,
+                              downloadState.downloadedAyahs,
+                            )
+                          : downloadedCount;
+                      return Text(
+                        "${getSurahMeaning(context, surah.id)} • ${localizedNumber(context, displayCount)}/${l10n.ayahsCount(localizedNumber(context, surah.versesCount))}",
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? Colors.grey.shade400
+                              : Colors.grey.shade600,
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -540,8 +621,15 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
             const Gap(10),
             BlocBuilder<AudioDownloadCubit, AudioDownloadState>(
               builder: (context, downloadState) {
+                final activeReciterKey = AudioPlayerManager.reciterStorageKey(
+                  context.read<ReciterCubit>().state,
+                );
+                final matchesReciter =
+                    downloadState.reciterKey.isEmpty ||
+                    downloadState.reciterKey == activeReciterKey;
                 final isDownloadingThis =
                     downloadState.isDownloading &&
+                    matchesReciter &&
                     downloadState.surahNumber == surah.id;
 
                 if (isAllDownloaded) {
@@ -784,15 +872,111 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     if (!success &&
         !AudioPlayerManager.lastDownloadCancelled &&
         context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AudioPlayerManager.lastDownloadError ?? l10n.downloadFailed,
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              AudioPlayerManager.lastDownloadError ?? l10n.downloadFailed,
+            ),
           ),
-        ),
-      );
+        );
     }
 
-    await _refreshSingleSurahCount(reciter, surah);
+    if (mounted) {
+      await _refreshSingleSurahCount(reciter, surah);
+    }
+  }
+
+  Widget _buildActiveDownloadBanner({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required ThemeState themeState,
+    required bool isDark,
+  }) {
+    return BlocBuilder<AudioDownloadCubit, AudioDownloadState>(
+      builder: (context, state) {
+        if (!state.isDownloading) {
+          return const SizedBox.shrink();
+        }
+        final pct = (state.progress * 100).clamp(0, 100).round();
+        final surahLabel = state.surahName.isNotEmpty
+            ? state.surahName
+            : "Surah ${state.surahNumber}";
+        final title = state.isBulkDownloading
+            ? "Downloading (${state.bulkCompletedSurahs + 1}/${state.bulkTotalSurahs}) • $surahLabel"
+            : "Downloading $surahLabel";
+        final subtitle = state.totalAyahs > 0
+            ? "${state.reciterName} • ${state.downloadedAyahs}/${state.totalAyahs} ($pct%)"
+            : "${state.reciterName} ($pct%)";
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(roundedRadius),
+              color: themeState.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+              border: Border.all(
+                color: themeState.primary.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    value: state.progress > 0 ? state.progress : null,
+                    color: themeState.primary,
+                  ),
+                ),
+                const Gap(12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.grey.shade900,
+                        ),
+                      ),
+                      const Gap(2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isDark
+                              ? Colors.grey.shade300
+                              : Colors.grey.shade700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: l10n.cancel,
+                  onPressed: AudioPlayerManager.cancelDownload,
+                  icon: const Icon(
+                    Icons.cancel_outlined,
+                    color: Color(0xFFDC2626),
+                    size: 20,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }

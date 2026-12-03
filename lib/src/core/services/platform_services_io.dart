@@ -154,6 +154,32 @@ Future<void> initAwesomeNotification() async {
       enableVibration: true,
       enableLights: true,
     ),
+    NotificationChannel(
+      channelKey: "quran_downloads_progress_v1",
+      channelName: "Downloads in Progress",
+      channelDescription:
+          "Shows progress for Mushaf, audio recitation, and setup downloads",
+      playSound: false,
+      onlyAlertOnce: true,
+      importance: NotificationImportance.Low,
+      defaultPrivacy: NotificationPrivacy.Public,
+      criticalAlerts: false,
+      enableVibration: false,
+      enableLights: false,
+    ),
+    NotificationChannel(
+      channelKey: "quran_downloads_status_v1",
+      channelName: "Download Status",
+      channelDescription:
+          "Alerts when Mushaf, audio recitation, or setup downloads finish",
+      playSound: true,
+      onlyAlertOnce: true,
+      importance: NotificationImportance.Default,
+      defaultPrivacy: NotificationPrivacy.Public,
+      criticalAlerts: false,
+      enableVibration: false,
+      enableLights: false,
+    ),
   ], debug: false);
 
   await AwesomeNotifications().setListeners(

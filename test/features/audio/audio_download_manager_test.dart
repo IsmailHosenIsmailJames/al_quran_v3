@@ -1,8 +1,10 @@
+import "dart:async";
 import "dart:io";
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/main.dart" as app_main;
 import "package:al_quran_v3/src/core/localization/language_cubit.dart";
+import "package:al_quran_v3/src/core/services/background_download_service.dart";
 import "package:al_quran_v3/src/core/services/platform_services.dart"
     as platform_services;
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
@@ -201,5 +203,135 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      "scopes Surah spinner to matching reciterKey and displays active download banner",
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final fakeBg = _FakeAudioBgService()
+          ..snapshot = const AudioDownloadSnapshot(
+            status: "downloading",
+            reciterKey: "Other Reciter|Murattal",
+            reciterName: "Other Reciter",
+            surahNumber: 1,
+            surahName: "Al-Fatihah",
+            progress: 0.5,
+            downloadedAyahs: 3,
+            totalAyahs: 7,
+          );
+        final cubit = AudioDownloadCubit(backgroundDownloadService: fakeBg);
+        await cubit.syncFromBackground();
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider(create: (_) => ThemeCubit()),
+              BlocProvider(create: (_) => LanguageCubit(null)),
+              BlocProvider(create: (_) => ReciterCubit()),
+              BlocProvider(create: (_) => AyahKeyCubit()),
+              BlocProvider.value(value: cubit),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: AudioDownloadScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(tester.takeException(), isNull);
+        expect(find.text("Downloading Al-Fatihah"), findsOneWidget);
+        expect(find.text("Other Reciter • 3/7 (50%)"), findsOneWidget);
+        // Only the active-download banner shows a cancel button; Surah 1 stays downloadable for the active reciter.
+        expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
+
+        await cubit.close();
+        fakeBg.dispose();
+      },
+    );
   });
+
+  group("AudioDownloadCubit background sync", () {
+    test("tracks reciter, ayah counts, bulk progress, and completionTick", () async {
+      final fakeBg = _FakeAudioBgService();
+      final cubit = AudioDownloadCubit(backgroundDownloadService: fakeBg);
+
+      fakeBg.controller.add(
+        const AudioDownloadSnapshot(
+          status: "downloading",
+          reciterKey: "Alafasy|Murattal",
+          reciterName: "Mishari Rashid Alafasy",
+          surahNumber: 2,
+          surahName: "Al-Baqarah",
+          progress: 0.25,
+          downloadedAyahs: 71,
+          totalAyahs: 286,
+          isBulk: true,
+          bulkCompletedSurahs: 1,
+          bulkTotalSurahs: 114,
+          lastCompletedSurahId: 1,
+          completionTick: 1,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(cubit.state.isDownloading, isTrue);
+      expect(cubit.state.reciterKey, equals("Alafasy|Murattal"));
+      expect(cubit.state.surahNumber, equals(2));
+      expect(cubit.state.downloadedAyahs, equals(71));
+      expect(cubit.state.isBulkDownloading, isTrue);
+      expect(cubit.state.bulkCompletedSurahs, equals(1));
+      expect(cubit.state.completionTick, equals(1));
+
+      fakeBg.controller.add(
+        const AudioDownloadSnapshot(
+          status: "completed",
+          lastCompletedSurahId: 114,
+          completionTick: 2,
+          bulkCompletedSurahs: 114,
+          bulkTotalSurahs: 114,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(cubit.state.isDownloading, isFalse);
+      expect(cubit.state.isBulkDownloading, isFalse);
+      expect(cubit.state.lastCompletedSurahId, equals(114));
+      expect(cubit.state.completionTick, equals(2));
+
+      await cubit.close();
+      fakeBg.dispose();
+    });
+  });
+}
+
+class _FakeAudioBgService extends BackgroundDownloadService {
+  final StreamController<AudioDownloadSnapshot> controller =
+      StreamController<AudioDownloadSnapshot>.broadcast();
+  AudioDownloadSnapshot snapshot = const AudioDownloadSnapshot();
+
+  @override
+  bool get isNativeAndroidSupported => true;
+
+  @override
+  bool get isIosLocalNotificationSupported => false;
+
+  @override
+  Stream<AudioDownloadSnapshot> get audioEvents => controller.stream;
+
+  @override
+  Future<DownloadSnapshot> getSnapshot() async =>
+      DownloadSnapshot(audio: snapshot);
+
+  @override
+  void dispose() {
+    controller.close();
+  }
 }

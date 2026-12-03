@@ -31,12 +31,32 @@ class MushafRemoteDataSource {
   );
 
   CancelToken? _cancelToken;
+  Future<void>? _activeDownload;
+
+  bool get isDownloading => _activeDownload != null;
 
   void cancelDownload() {
     _cancelToken?.cancel("Download cancelled by user");
   }
 
   Future<void> downloadAndExtractMushaf({
+    required Function(double progress, String status) onProgress,
+  }) {
+    final existing = _activeDownload;
+    if (existing != null) {
+      return existing;
+    }
+
+    final future = _runDownloadAndExtract(onProgress: onProgress);
+    _activeDownload = future;
+    return future.whenComplete(() {
+      if (identical(_activeDownload, future)) {
+        _activeDownload = null;
+      }
+    });
+  }
+
+  Future<void> _runDownloadAndExtract({
     required Function(double progress, String status) onProgress,
   }) async {
     final rootDir = await getApplicationDocumentsDirectory();

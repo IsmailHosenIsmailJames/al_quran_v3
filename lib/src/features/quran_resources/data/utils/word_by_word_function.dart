@@ -216,9 +216,7 @@ class WordByWordFunction {
     bool isSetupProcess = false,
   }) async {
     void updateProgress(double? percentage, String name) {
-      if (onProgress != null) {
-        onProgress(percentage, name);
-      }
+      onProgress?.call(percentage, name);
     }
 
     if (book.type != ResourceType.word_by_word) {
@@ -226,39 +224,96 @@ class WordByWordFunction {
         "Download requested for non-WbW book: ${book.name}",
         name: "WbWFunction.downloadResource",
       );
-      // Optionally notify cubit of an error here
       return false;
     }
 
     updateProgress(null, "Downloading WbW: ${book.name}");
 
     if (await isBookDownloaded(book)) {
-      log(
-        "WbW book '${book.name}' is already downloaded.",
-        name: "WbWFunction.downloadResource",
-      );
-      final currentSelection = getSelectedWordByWordBook();
-      if (isSetupProcess &&
-          (currentSelection == null ||
-              currentSelection.fullPath != book.fullPath)) {
-        await setSelectedWordByWordBook(book);
-      } else if (currentSelection?.fullPath == book.fullPath &&
-          currentSelection?.language == book.language &&
-          openedWordByWordBox == null) {
-        await init(book: book);
-      }
+      await _applyPostExistingWbW(book: book, isSetupProcess: isSetupProcess);
       return true;
     }
 
-    // The 'filePath' now comes from book.fullPath
-    // The 'wbwInfo' map ('name', etc.) comes from book.name, book.language etc.
+    try {
+      final String downloadUrl = ApisUrls.base + book.fullPath;
+      updateProgress(0.0, "Downloading WbW: ${book.name}");
+
+      final dio.Response response = await dio.Dio().get(
+        downloadUrl,
+        onReceiveProgress: (received, total) {
+          if (total != -1) {
+            final double progress = received / total;
+            updateProgress(progress * 0.5, "Downloading WbW: ${book.name}");
+          }
+        },
+      );
+
+      return await _saveWbWPayload(
+        book: book,
+        compressedText: response.data as String,
+        isSetupProcess: isSetupProcess,
+        onProgress: onProgress,
+      );
+    } catch (e, s) {
+      log(
+        "Error downloading/processing WbW for '${book.name}': $e\n$s",
+        name: "WbWFunction.downloadResource",
+      );
+      updateProgress(null, "Error downloading WbW for ${book.name}");
+      return false;
+    }
+  }
+
+  static Future<bool> importResourceFromText({
+    required ResourcesModel book,
+    required String compressedText,
+    bool isSetupProcess = false,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    if (book.type != ResourceType.word_by_word) {
+      return false;
+    }
+
+    if (await isBookDownloaded(book)) {
+      await _applyPostExistingWbW(book: book, isSetupProcess: isSetupProcess);
+      return true;
+    }
+
+    return _saveWbWPayload(
+      book: book,
+      compressedText: compressedText,
+      isSetupProcess: isSetupProcess,
+      onProgress: onProgress,
+    );
+  }
+
+  static Future<void> _applyPostExistingWbW({
+    required ResourcesModel book,
+    required bool isSetupProcess,
+  }) async {
+    final currentSelection = getSelectedWordByWordBook();
+    if (isSetupProcess &&
+        (currentSelection == null ||
+            currentSelection.fullPath != book.fullPath)) {
+      await setSelectedWordByWordBook(book);
+    } else if (currentSelection?.fullPath == book.fullPath &&
+        currentSelection?.language == book.language &&
+        openedWordByWordBox == null) {
+      await init(book: book);
+    }
+  }
+
+  static Future<bool> _saveWbWPayload({
+    required ResourcesModel book,
+    required String compressedText,
+    required bool isSetupProcess,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    void updateProgress(double? percentage, String name) {
+      onProgress?.call(percentage, name);
+    }
 
     final boxName = getWordByWordBoxName(book);
-    log(
-      "Starting download for WbW '${book.name}', Box: $boxName, Path: ${book.fullPath}",
-      name: "WbWFunction.downloadResource",
-    );
-
     LazyBox? newBox;
     try {
       newBox = await Hive.openLazyBox(boxName);
@@ -281,32 +336,18 @@ class WordByWordFunction {
     }
 
     try {
-      final String downloadUrl = ApisUrls.base + book.fullPath;
-      updateProgress(0.0, "Downloading WbW: ${book.name}");
-
-      dio.Response response = await dio.Dio().get(
-        downloadUrl,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
-            double progress = received / total;
-            updateProgress(progress * 0.5, "Downloading WbW: ${book.name}");
-          }
-        },
-      );
-
       updateProgress(0.5, "Processing WbW: ${book.name}");
-      Map<String, dynamic> jsonData = await compute(
+      final Map<String, dynamic> jsonData = await compute(
         (data) =>
-            jsonDecode(decodeBZip2String(data as String))
-                as Map<String, dynamic>,
-        response.data,
+            jsonDecode(decodeBZip2String(data)) as Map<String, dynamic>,
+        compressedText,
       );
 
       updateProgress(0.7, "Saving WbW data for ${book.name}");
       await newBox.putAll(jsonData);
 
       await newBox.put("meta_data", {
-        ...book.toMap(), // Store all info from the ResourcesModel
+        ...book.toMap(),
         "download_date": DateTime.now().toIso8601String(),
       });
 
@@ -320,14 +361,14 @@ class WordByWordFunction {
       }
 
       log(
-        "WbW for '${book.name}' downloaded and processed successfully.",
+        "WbW for '${book.name}' processed successfully.",
         name: "WbWFunction.downloadResource",
       );
       updateProgress(1.0, "WbW: ${book.name} Downloaded");
       return true;
     } catch (e, s) {
       log(
-        "Error downloading/processing WbW for '${book.name}': $e\n$s",
+        "Error processing WbW for '${book.name}': $e\n$s",
         name: "WbWFunction.downloadResource",
       );
       updateProgress(null, "Error downloading WbW for ${book.name}");

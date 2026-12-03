@@ -19,8 +19,21 @@ if [[ -n "${FIREBASE_OPTIONS_DART_BASE64:-}" ]]; then
   decode_b64 "$FIREBASE_OPTIONS_DART_BASE64" "lib/firebase_options.dart"
 fi
 
-# Enable DefaultFirebaseOptions.currentPlatform when firebase_options.dart is present
-if [[ -f "lib/firebase_options.dart" ]]; then
+# Generate a safe CI fallback if firebase_options.dart is gitignored and no secret
+# was provided so Dart compilation succeeds (main.dart catches UnsupportedError).
+if [[ ! -f "lib/firebase_options.dart" ]]; then
+  cat > "lib/firebase_options.dart" <<'EOF'
+// CI fallback generated when firebase_options.dart is not provided via secrets.
+import "package:firebase_core/firebase_core.dart" show FirebaseOptions;
+
+class DefaultFirebaseOptions {
+  static FirebaseOptions get currentPlatform => throw UnsupportedError(
+        "DefaultFirebaseOptions are not configured for this build.",
+      );
+}
+EOF
+else
+  # Enable DefaultFirebaseOptions.currentPlatform if commented in lib/main.dart
   awk '{
     gsub(/\/\/ import "package:al_quran_v3\/firebase_options\.dart";/, "import \"package:al_quran_v3/firebase_options.dart\";");
     gsub(/\/\/ options: DefaultFirebaseOptions\.currentPlatform,/, "options: DefaultFirebaseOptions.currentPlatform,");

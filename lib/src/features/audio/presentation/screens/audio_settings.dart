@@ -1,6 +1,8 @@
 import "dart:io";
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
+import "package:al_quran_v3/src/core/audio/background_audio_helper.dart";
+import "package:al_quran_v3/src/core/audio/quran_audio_handler.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/theme/values/values.dart";
@@ -28,10 +30,46 @@ class AudioSettings extends StatefulWidget {
   State<AudioSettings> createState() => _AudioSettingsState();
 }
 
-class _AudioSettingsState extends State<AudioSettings> {
+class _AudioSettingsState extends State<AudioSettings>
+    with WidgetsBindingObserver {
   Future<Map<String, List<Map<String, dynamic>>>>? _cacheFuture;
   Future<int>? _cacheSizeFuture;
   bool _cacheInitialized = false;
+  NotificationQuickControlMode _quickControlMode =
+      BackgroundAudioHelper.getQuickControlMode();
+  DevicePowerInfo? _devicePowerInfo;
+  bool _notifGranted = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadBackgroundStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadBackgroundStatus();
+    }
+  }
+
+  Future<void> _loadBackgroundStatus() async {
+    final powerInfo = await BackgroundAudioHelper.getDevicePowerInfo();
+    final notif = await BackgroundAudioHelper.hasNotificationPermission();
+    if (!mounted) return;
+    setState(() {
+      _devicePowerInfo = powerInfo;
+      _notifGranted = notif;
+      _quickControlMode = BackgroundAudioHelper.getQuickControlMode();
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -181,6 +219,26 @@ class _AudioSettingsState extends State<AudioSettings> {
       ),
     );
 
+    final notificationControlsCard = QuranAudioHandler.isSupportedPlatform
+        ? _buildSectionCard(
+            context,
+            isDark: isDark,
+            title: "Notification Panel Controls",
+            icon: FluentIcons.control_button_24_regular,
+            child: _buildNotificationControlsSection(themeState, isDark),
+          )
+        : null;
+
+    final backgroundReliabilityCard = BackgroundAudioHelper.isAndroid
+        ? _buildSectionCard(
+            context,
+            isDark: isDark,
+            title: "Background & Vivo Playback Fix",
+            icon: FluentIcons.battery_charge_24_regular,
+            child: _buildBackgroundReliabilitySection(themeState, isDark),
+          )
+        : null;
+
     final cacheCard = _buildSectionCard(
       context,
       isDark: isDark,
@@ -199,7 +257,21 @@ class _AudioSettingsState extends State<AudioSettings> {
             children: [
               Expanded(
                 flex: 5,
-                child: Column(children: [speedCard, const Gap(16), streamCard]),
+                child: Column(
+                  children: [
+                    speedCard,
+                    const Gap(16),
+                    streamCard,
+                    if (notificationControlsCard != null) ...[
+                      const Gap(16),
+                      notificationControlsCard,
+                    ],
+                    if (backgroundReliabilityCard != null) ...[
+                      const Gap(16),
+                      backgroundReliabilityCard,
+                    ],
+                  ],
+                ),
               ),
               const Gap(16),
               Expanded(flex: 6, child: cacheCard),
@@ -213,11 +285,227 @@ class _AudioSettingsState extends State<AudioSettings> {
             speedCard,
             const Gap(16),
             streamCard,
+            if (notificationControlsCard != null) ...[
+              const Gap(16),
+              notificationControlsCard,
+            ],
+            if (backgroundReliabilityCard != null) ...[
+              const Gap(16),
+              backgroundReliabilityCard,
+            ],
             const Gap(16),
             cacheCard,
           ],
         );
       },
+    );
+  }
+
+  Widget _buildNotificationControlsSection(
+    ThemeState themeState,
+    bool isDark,
+  ) {
+    final options =
+        <({NotificationQuickControlMode mode, String label, IconData icon})>[
+      (
+        mode: NotificationQuickControlMode.seek5s,
+        label: "Rewind / Forward 5s",
+        icon: Icons.replay_5,
+      ),
+      (
+        mode: NotificationQuickControlMode.loopToggle,
+        label: "Loop Toggle",
+        icon: FluentIcons.arrow_repeat_all_24_regular,
+      ),
+      (
+        mode: NotificationQuickControlMode.speedCycle,
+        label: "Speed Cycle",
+        icon: FluentIcons.top_speed_24_regular,
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "Previous, Play/Pause, Next, and Stop are shown in the media notification. Choose the extra quick control:",
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+          ),
+        ),
+        const Gap(10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: options.map((opt) {
+            final selected = _quickControlMode == opt.mode;
+            return ChoiceChip(
+              avatar: Icon(
+                opt.icon,
+                size: 16,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+              ),
+              label: Text(opt.label),
+              selected: selected,
+              showCheckmark: false,
+              selectedColor: themeState.primary,
+              backgroundColor: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.grey.shade100,
+              labelStyle: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade200 : Colors.grey.shade800),
+              ),
+              onSelected: (isSel) async {
+                if (!isSel) return;
+                setState(() => _quickControlMode = opt.mode);
+                await BackgroundAudioHelper.setQuickControlMode(opt.mode);
+                QuranAudioHandler.instance?.refreshNotificationState();
+              },
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBackgroundReliabilitySection(
+    ThemeState themeState,
+    bool isDark,
+  ) {
+    final powerInfo = _devicePowerInfo;
+    final bool batteryOk = powerInfo?.ignoringBatteryOptimizations ?? true;
+    final bool isVivo = powerInfo?.isVivoFamily ?? false;
+    final String brandLabel = powerInfo?.displayBrand ?? "Android";
+
+    final String guidance = isVivo
+        ? "On $brandLabel (FuntouchOS / OriginOS), set Battery to \"High background power usage\" / \"Unrestricted\" and allow Autostart in iManager so notification controls stay responsive when paused or screen is locked."
+        : (powerInfo?.isStrictOem ?? false)
+        ? "On $brandLabel devices, allow Unrestricted battery and Autostart so background playback and notification controls are never suspended."
+        : "Allow notifications and Unrestricted battery if your phone pauses or removes audio controls in the background.";
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildStatusRow(
+          label: "Notification Permission",
+          ok: _notifGranted,
+          okText: "Allowed",
+          actionText: "Allow",
+          themeState: themeState,
+          isDark: isDark,
+          onTap: () async {
+            await BackgroundAudioHelper.ensureNotificationPermission();
+            await _loadBackgroundStatus();
+          },
+        ),
+        const Gap(8),
+        _buildStatusRow(
+          label: "Unrestricted Battery",
+          ok: batteryOk,
+          okText: "Unrestricted",
+          actionText: "Allow",
+          themeState: themeState,
+          isDark: isDark,
+          onTap: () async {
+            await BackgroundAudioHelper.requestIgnoreBatteryOptimizations();
+            await _loadBackgroundStatus();
+          },
+        ),
+        const Gap(10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: (isVivo ? Colors.amber : themeState.primary).withValues(
+              alpha: isDark ? 0.14 : 0.08,
+            ),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            guidance,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+            ),
+          ),
+        ),
+        const Gap(10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              final target =
+                  await BackgroundAudioHelper.openOemBackgroundSettings();
+              if (target == "failed" && mounted) {
+                Fluttertoast.showToast(
+                  msg: "Open Settings > Apps > Al-Quran > Battery to allow background usage.",
+                );
+              }
+            },
+            icon: const Icon(FluentIcons.settings_20_regular, size: 17),
+            label: Text(
+              isVivo
+                  ? "Open Vivo Background / Autostart Settings"
+                  : "Open App Battery & Background Settings",
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusRow({
+    required String label,
+    required bool ok,
+    required String okText,
+    required String actionText,
+    required ThemeState themeState,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Row(
+      children: [
+        Icon(
+          ok
+              ? FluentIcons.checkmark_circle_20_filled
+              : FluentIcons.warning_20_filled,
+          size: 18,
+          color: ok ? Colors.green : Colors.orange,
+        ),
+        const Gap(8),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+          ),
+        ),
+        if (ok)
+          Text(
+            okText,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.green.shade700,
+            ),
+          )
+        else
+          TextButton(
+            onPressed: onTap,
+            style: TextButton.styleFrom(
+              foregroundColor: themeState.primary,
+              visualDensity: VisualDensity.compact,
+            ),
+            child: Text(actionText),
+          ),
+      ],
     );
   }
 

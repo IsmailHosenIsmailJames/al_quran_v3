@@ -17,18 +17,25 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import kotlin.math.roundToInt
 
 class MainActivity : AudioServiceActivity() {
     private val CHANNEL = "com.ismail_hosen_james.al_quran_v3/ringtone"
+    private val DOWNLOAD_CHANNEL = "com.ismail_hosen_james.al_quran_v3/downloads"
+    private val DOWNLOAD_EVENT_CHANNEL = "com.ismail_hosen_james.al_quran_v3/download_events"
     private val RINGTONE_PICKER_REQUEST_CODE = 9912
 
     private var pendingResult: MethodChannel.Result? = null
     private var ringtoneChannel: MethodChannel? = null
+    private var downloadChannel: MethodChannel? = null
+    private var downloadEventSink: EventChannel.EventSink? = null
+    private var pendingDownloadTarget: String? = null
     private var currentRingtone: Ringtone? = null
     private var currentMediaPlayer: MediaPlayer? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -49,6 +56,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingDownloadTarget = intent?.getStringExtra(QuranDownloadService.EXTRA_DOWNLOAD_TARGET)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -59,6 +67,26 @@ class MainActivity : AudioServiceActivity() {
                 android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
                 android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = intent.getStringExtra(QuranDownloadService.EXTRA_DOWNLOAD_TARGET)
+        if (!target.isNullOrEmpty()) {
+            val sink = downloadEventSink
+            if (sink != null) {
+                mainHandler.post {
+                    try {
+                        sink.success(mapOf("type" to "navigate", "target" to target))
+                    } catch (_: Exception) {
+                        pendingDownloadTarget = target
+                    }
+                }
+            } else {
+                pendingDownloadTarget = target
+            }
         }
     }
 
@@ -102,6 +130,12 @@ class MainActivity : AudioServiceActivity() {
                     "requestIgnoreBatteryOptimizations" -> {
                         requestIgnoreBatteryOptimizations(result)
                     }
+                    "getDevicePowerInfo" -> {
+                        getDevicePowerInfo(result)
+                    }
+                    "openOemBackgroundSettings" -> {
+                        openOemBackgroundSettings(result)
+                    }
                     "isInCall" -> {
                         isInCall(result)
                     }
@@ -111,6 +145,120 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
+
+        downloadChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_CHANNEL).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startMushafDownload" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_START_MUSHAF
+                            putExtra(QuranDownloadService.EXTRA_PRIMARY_URL, call.argument<String>("primaryUrl"))
+                            putExtra(QuranDownloadService.EXTRA_FALLBACK_URL, call.argument<String>("fallbackUrl"))
+                            putExtra(QuranDownloadService.EXTRA_ZIP_FILE_PATH, call.argument<String>("zipFilePath"))
+                            putExtra(QuranDownloadService.EXTRA_BASE_DIR_PATH, call.argument<String>("baseDirPath"))
+                            putExtra(QuranDownloadService.EXTRA_READY_MARKER_FILE, call.argument<String>("readyMarkerFile"))
+                        }
+                        ContextCompat.startForegroundService(this, intent)
+                        result.success(true)
+                    }
+                    "cancelMushafDownload" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_CANCEL_MUSHAF
+                        }
+                        try {
+                            startService(intent)
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "startAudioDownload" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_START_AUDIO
+                            putExtra(QuranDownloadService.EXTRA_JOB_FILE_PATH, call.argument<String>("jobFilePath"))
+                        }
+                        ContextCompat.startForegroundService(this, intent)
+                        result.success(true)
+                    }
+                    "cancelAudioDownload" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_CANCEL_AUDIO
+                        }
+                        try {
+                            startService(intent)
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "startSetupDownload" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_START_SETUP
+                            putExtra(QuranDownloadService.EXTRA_JOB_FILE_PATH, call.argument<String>("jobFilePath"))
+                        }
+                        ContextCompat.startForegroundService(this, intent)
+                        result.success(true)
+                    }
+                    "cancelSetupDownload" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_CANCEL_SETUP
+                        }
+                        try {
+                            startService(intent)
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "updateSetupNotification" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_UPDATE_SETUP_STAGE
+                            putExtra(QuranDownloadService.EXTRA_PROGRESS, call.argument<Double>("progress") ?: 0.75)
+                            putExtra(QuranDownloadService.EXTRA_STEP_NAME, call.argument<String>("stepName") ?: "Installing resources...")
+                            putExtra(QuranDownloadService.EXTRA_STEP_INDEX, call.argument<Int>("stepIndex") ?: 0)
+                        }
+                        try {
+                            startService(intent)
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "finishSetupNotification" -> {
+                        val intent = Intent(this, QuranDownloadService::class.java).apply {
+                            action = QuranDownloadService.ACTION_FINISH_SETUP
+                            putExtra(QuranDownloadService.EXTRA_SUCCESS, call.argument<Boolean>("success") ?: true)
+                            putExtra(QuranDownloadService.EXTRA_MESSAGE, call.argument<String>("message"))
+                            putExtra(
+                                QuranDownloadService.EXTRA_SHOW_NOTIFICATION,
+                                call.argument<Boolean>("showNotification") ?: true
+                            )
+                        }
+                        try {
+                            startService(intent)
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "getDownloadSnapshot" -> {
+                        result.success(QuranDownloadService.getSnapshot())
+                    }
+                    "consumePendingNavigationTarget" -> {
+                        val target = pendingDownloadTarget
+                        pendingDownloadTarget = null
+                        result.success(target)
+                    }
+                    else -> {
+                        result.notImplemented()
+                    }
+                }
+            }
+        }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, DOWNLOAD_EVENT_CHANNEL).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    downloadEventSink = events
+                    QuranDownloadService.setEventSink(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    downloadEventSink = null
+                    QuranDownloadService.setEventSink(null)
+                }
+            }
+        )
     }
 
     private fun openRingtonePicker(call: MethodCall, result: MethodChannel.Result) {
@@ -433,6 +581,87 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun getDevicePowerInfo(result: MethodChannel.Result) {
+        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+                powerManager.isIgnoringBatteryOptimizations(packageName)
+            } catch (_: Exception) {
+                true
+            }
+        } else {
+            true
+        }
+        result.success(
+            mapOf(
+                "manufacturer" to (Build.MANUFACTURER ?: ""),
+                "brand" to (Build.BRAND ?: ""),
+                "model" to (Build.MODEL ?: ""),
+                "ignoringBatteryOptimizations" to ignoring
+            )
+        )
+    }
+
+    private fun openOemBackgroundSettings(result: MethodChannel.Result) {
+        val manufacturer = (Build.MANUFACTURER ?: "").lowercase()
+        val candidates = mutableListOf<android.content.ComponentName>()
+
+        when {
+            manufacturer.contains("vivo") || manufacturer.contains("iqoo") -> {
+                candidates.add(android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"))
+                candidates.add(android.content.ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"))
+                candidates.add(android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"))
+                candidates.add(android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.PurviewTabActivity"))
+                candidates.add(android.content.ComponentName("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"))
+            }
+            manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") -> {
+                candidates.add(android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"))
+            }
+            manufacturer.contains("oppo") || manufacturer.contains("realme") -> {
+                candidates.add(android.content.ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"))
+                candidates.add(android.content.ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"))
+                candidates.add(android.content.ComponentName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerControlActivity"))
+            }
+            manufacturer.contains("oneplus") -> {
+                candidates.add(android.content.ComponentName("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"))
+            }
+            manufacturer.contains("huawei") || manufacturer.contains("honor") -> {
+                candidates.add(android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"))
+                candidates.add(android.content.ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"))
+            }
+            manufacturer.contains("samsung") -> {
+                candidates.add(android.content.ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"))
+                candidates.add(android.content.ComponentName("com.samsung.android.sm", "com.samsung.android.sm.battery.ui.BatteryActivity"))
+            }
+        }
+
+        for (component in candidates) {
+            try {
+                val intent = Intent().apply {
+                    setComponent(component)
+                    putExtra("packageName", packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (packageManager.resolveActivity(intent, 0) != null) {
+                    startActivity(intent)
+                    result.success("oem")
+                    return
+                }
+            } catch (_: Exception) {}
+        }
+
+        try {
+            val detailsIntent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(detailsIntent)
+            result.success("app_details")
+        } catch (e: Exception) {
+            result.error("SETTINGS_ERROR", e.message, null)
+        }
+    }
+
     private fun getRingtones(result: MethodChannel.Result) {
         Thread {
             try {
@@ -595,7 +824,15 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        downloadEventSink = null
+        QuranDownloadService.setEventSink(null)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onDestroy() {
+        downloadEventSink = null
+        QuranDownloadService.setEventSink(null)
         stopRingtone()
         super.onDestroy()
     }

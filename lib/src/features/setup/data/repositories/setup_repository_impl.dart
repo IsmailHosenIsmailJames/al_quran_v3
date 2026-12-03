@@ -30,4 +30,14 @@ class SetupRepositoryImpl implements ISetupRepository {
   Future<void> saveSetupComplete(bool isComplete) async {
     await localDataSource.saveSetupComplete(isComplete);
   }
+
+  @override
+  Future<bool> isSetupInProgress() async {
+    return localDataSource.isSetupInProgress();
+  }
+
+  @override
+  Future<void> saveSetupInProgress(bool inProgress) async {
+    await localDataSource.saveSetupInProgress(inProgress);
+  }
 }

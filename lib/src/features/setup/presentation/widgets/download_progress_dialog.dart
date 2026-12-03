@@ -4,14 +4,20 @@ import "package:al_quran_v3/src/features/setup/presentation/bloc/download_state.
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
+import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
 
 class DownloadProgressDialog extends StatelessWidget {
   final VoidCallback onRetry;
+  final Future<void> Function()? onCancel;
 
-  const DownloadProgressDialog({super.key, required this.onRetry});
+  const DownloadProgressDialog({
+    super.key,
+    required this.onRetry,
+    this.onCancel,
+  });
 
   List<Map<String, String>> _getSetupStages(AppLocalizations loc) => [
     {
@@ -67,7 +73,15 @@ class DownloadProgressDialog extends StatelessWidget {
                 ),
               ],
             ),
-            child: BlocBuilder<DownloadCubit, DownloadState>(
+            child: BlocConsumer<DownloadCubit, DownloadState>(
+              listenWhen: (prev, curr) =>
+                  prev.status != DownloadStatus.initial &&
+                  curr.status == DownloadStatus.initial,
+              listener: (context, state) {
+                if (Navigator.canPop(context)) {
+                  Navigator.pop(context);
+                }
+              },
               builder: (context, state) {
                 if (state.status == DownloadStatus.downloading) {
                   return _buildDownloadingContent(
@@ -347,6 +361,37 @@ class DownloadProgressDialog extends StatelessWidget {
             ),
           ),
         ),
+        const Gap(10),
+        Text(
+          (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              ? "You can minimize or close the app — setup downloads continue in the background."
+              : appLocalizations.keepAppOpenDuringDownload,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontStyle: FontStyle.italic,
+            color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+          ),
+        ),
+        if (onCancel != null && perc < 0.70) ...[
+          const Gap(12),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFDC2626),
+              side: BorderSide(
+                color: const Color(0xFFDC2626).withValues(alpha: 0.45),
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () async {
+              await onCancel?.call();
+            },
+            icon: const Icon(Icons.cancel_outlined, size: 18),
+            label: Text(appLocalizations.cancel),
+          ),
+        ],
       ],
     );
   }
@@ -460,6 +505,20 @@ class DownloadProgressDialog extends StatelessWidget {
             ),
           ),
         ),
+        if (onCancel != null) ...[
+          const Gap(8),
+          TextButton(
+            onPressed: () async {
+              await onCancel?.call();
+            },
+            child: Text(
+              appLocalizations.cancel,
+              style: TextStyle(
+                color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -5,6 +5,7 @@ import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_feature_card.dart";
 import "package:cached_network_image/cached_network_image.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
+import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
@@ -277,7 +278,11 @@ class MushafDownloadView extends StatelessWidget {
             ),
             const Gap(10),
             Text(
-              l10n.keepAppOpenDuringDownload,
+              (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  ? "You can leave this page or minimize the app — downloading continues in the background."
+                  : ((!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                        ? "You can navigate within the app while downloading continues."
+                        : l10n.keepAppOpenDuringDownload),
               style: TextStyle(
                 fontSize: 11.5,
                 fontStyle: FontStyle.italic,

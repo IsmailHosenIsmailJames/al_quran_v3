@@ -13,29 +13,58 @@ import "package:al_quran_v3/src/features/setup/presentation/widgets/download_pro
 import "package:al_quran_v3/src/features/setup/presentation/widgets/language_selection_list.dart";
 import "package:al_quran_v3/src/features/setup/presentation/widgets/setup_preview_card.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
-import "package:material_ui/material_ui.dart";
 import "package:flutter/rendering.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:fluttertoast/fluttertoast.dart";
+import "package:material_ui/material_ui.dart";
 
-class SetupScreen extends StatelessWidget {
+class SetupScreen extends StatefulWidget {
   const SetupScreen({super.key});
 
   @override
+  State<SetupScreen> createState() => _SetupScreenState();
+}
+
+class _SetupScreenState extends State<SetupScreen> {
+  late final DownloadCubit _downloadCubit;
+  bool _provideDownloadLocally = false;
+
+  @override
+  void initState() {
+    super.initState();
+    DownloadCubit? ancestor;
+    try {
+      ancestor = context.read<DownloadCubit>();
+    } catch (_) {
+      ancestor = null;
+    }
+
+    if (ancestor != null) {
+      _downloadCubit = ancestor;
+      _provideDownloadLocally = false;
+    } else {
+      _downloadCubit = getIt<DownloadCubit>();
+      _provideDownloadLocally = true;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider<SetupBloc>(
-          create: (context) =>
-              getIt<SetupBloc>()
-                ..add(SetupInitRequested(context.read<LanguageCubit>().state)),
-        ),
-        BlocProvider<DownloadCubit>(
-          create: (context) => getIt<DownloadCubit>(),
-        ),
-      ],
+    final setupProvider = BlocProvider<SetupBloc>(
+      create: (context) =>
+          getIt<SetupBloc>()
+            ..add(SetupInitRequested(context.read<LanguageCubit>().state)),
       child: const _SetupScreenContent(),
     );
+
+    if (_provideDownloadLocally) {
+      return BlocProvider<DownloadCubit>.value(
+        value: _downloadCubit,
+        child: setupProvider,
+      );
+    }
+
+    return setupProvider;
   }
 }
 
@@ -49,6 +78,23 @@ class _SetupScreenContent extends StatefulWidget {
 class _SetupScreenContentState extends State<_SetupScreenContent> {
   final ScrollController _scrollController = ScrollController();
   bool _isAppBarVisible = true;
+  bool _isProgressDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final downloadCubit = context.read<DownloadCubit>();
+      await downloadCubit.checkAndResumePendingSetup();
+      if (!mounted) return;
+      final status = downloadCubit.state.status;
+      if (status == DownloadStatus.downloading ||
+          status == DownloadStatus.failure) {
+        _openProgressDialog(context);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -56,8 +102,41 @@ class _SetupScreenContentState extends State<_SetupScreenContent> {
     super.dispose();
   }
 
+  void _openProgressDialog(BuildContext context) {
+    if (_isProgressDialogOpen || !mounted) return;
+    _isProgressDialogOpen = true;
+    final setupBloc = context.read<SetupBloc>();
+    final downloadCubit = context.read<DownloadCubit>();
+    final segmentsUrl = context.read<ReciterCubit>().state.segmentsUrl ?? "";
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return BlocProvider.value(
+          value: downloadCubit,
+          child: DownloadProgressDialog(
+            onRetry: () {
+              downloadCubit.retryPendingOrConfig(
+                config: setupBloc.state.config.isReadyForDownload
+                    ? setupBloc.state.config
+                    : null,
+                segmentsUrl: segmentsUrl,
+              );
+            },
+            onCancel: () async {
+              await downloadCubit.cancelDownload();
+            },
+          ),
+        );
+      },
+    ).whenComplete(() {
+      _isProgressDialogOpen = false;
+    });
+  }
+
   void _onDownloadPressed(BuildContext context) {
-    AppLocalizations appLocalizations = AppLocalizations.of(context);
+    final AppLocalizations appLocalizations = AppLocalizations.of(context);
     final setupBloc = context.read<SetupBloc>();
     final downloadCubit = context.read<DownloadCubit>();
 
@@ -67,24 +146,7 @@ class _SetupScreenContentState extends State<_SetupScreenContent> {
     }
 
     final segmentsUrl = context.read<ReciterCubit>().state.segmentsUrl ?? "";
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        return BlocProvider.value(
-          value: downloadCubit,
-          child: DownloadProgressDialog(
-            onRetry: () {
-              downloadCubit.startDownload(
-                config: setupBloc.state.config,
-                segmentsUrl: segmentsUrl,
-              );
-            },
-          ),
-        );
-      },
-    );
+    _openProgressDialog(context);
 
     downloadCubit.startDownload(
       config: setupBloc.state.config,
@@ -94,14 +156,17 @@ class _SetupScreenContentState extends State<_SetupScreenContent> {
 
   @override
   Widget build(BuildContext context) {
-    AppLocalizations appLocalizations = AppLocalizations.of(context);
+    final AppLocalizations appLocalizations = AppLocalizations.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    bool isLandscape = MediaQuery.of(context).size.width > 600;
-    bool isSmallScreen = MediaQuery.of(context).size.height < 450;
+    final bool isLandscape = MediaQuery.of(context).size.width > 600;
+    final bool isSmallScreen = MediaQuery.of(context).size.height < 450;
 
     return BlocListener<DownloadCubit, DownloadState>(
       listener: (context, downloadState) {
-        if (downloadState.status == DownloadStatus.success) {
+        if (downloadState.status == DownloadStatus.downloading &&
+            !_isProgressDialogOpen) {
+          _openProgressDialog(context);
+        } else if (downloadState.status == DownloadStatus.success) {
           QuranTranslationFunction.init(
             locale: context.read<LanguageCubit>().state.locale,
           );

@@ -1,7 +1,6 @@
-# Audio Service & Just Audio Background
+# Audio Service
 -keep class com.ryanheise.** { *; }
 -keep class com.ryanheise.audioservice.** { *; }
--keep class com.ryanheise.just_audio_background.** { *; }
 -dontwarn com.ryanheise.**
 
 # ExoPlayer and Media3 Keep Rules (needed by just_audio)

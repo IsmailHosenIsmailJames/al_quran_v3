@@ -202,49 +202,98 @@ class SegmentedResourcesManager {
     try {
       final response = await _dio.get(fullUrl);
       if (response.statusCode == 200 && response.data != null) {
-        const processMsg = "Processing Audio Segments";
-        onProgress?.call(null, processMsg);
-
-        final Map segmentsInfo = await compute(
-          (message) => jsonDecode(decodeBZip2String(message)),
-          response.data,
+        return await _saveSegmentsPayload(
+          rawUrl: rawUrl,
+          boxName: boxName,
+          compressedText: response.data as String,
+          reciterMeta: reciterMeta,
+          onProgress: onProgress,
         );
-
-        _segmentsBox = await Hive.openBox(boxName);
-        for (final ayahKey in segmentsInfo.keys) {
-          await _segmentsBox!.put(ayahKey, segmentsInfo[ayahKey]);
-        }
-
-        // Save reciter metadata
-        ReciterInfoModel? resolvedMeta =
-            reciterMeta ??
-            getSegmentsSupportedReciters().cast<ReciterInfoModel?>().firstWhere(
-              (r) =>
-                  r != null &&
-                  r.segmentsUrl != null &&
-                  (r.segmentsUrl == rawUrl ||
-                      rawUrl.endsWith(r.segmentsUrl!) ||
-                      praseStringToBoxName(r.segmentsUrl!) == boxName),
-              orElse: () => null,
-            );
-        if (resolvedMeta != null) {
-          await _segmentsBox?.put(_metaKey, resolvedMeta.toJson());
-        }
-
-        // Track downloaded box
-        List<String> downloaded = getDownloadedBoxesNames();
-        if (!downloaded.contains(boxName)) {
-          downloaded.add(boxName);
-          await Hive.box("user").put(_allBoxKey, downloaded);
-        }
-
-        await changeSelectedBox(boxName);
-        return true;
       }
       return false;
     } catch (e, s) {
       log(
         "Failed to download/decode audio segments ($fullUrl): $e",
+        stackTrace: s,
+        name: "SegmentedResourcesManager",
+      );
+      return false;
+    }
+  }
+
+  static Future<bool> importResourcesFromText({
+    required String url,
+    required String compressedText,
+    ReciterInfoModel? reciterMeta,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    if (url.trim().isEmpty) return false;
+    final String rawUrl = url.trim();
+    final String boxName = praseStringToBoxName(rawUrl);
+
+    if (await isAlreadyDownloaded(rawUrl)) {
+      await changeSelectedBox(boxName);
+      return true;
+    }
+
+    return _saveSegmentsPayload(
+      rawUrl: rawUrl,
+      boxName: boxName,
+      compressedText: compressedText,
+      reciterMeta: reciterMeta,
+      onProgress: onProgress,
+    );
+  }
+
+  static Future<bool> _saveSegmentsPayload({
+    required String rawUrl,
+    required String boxName,
+    required String compressedText,
+    ReciterInfoModel? reciterMeta,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    try {
+      const processMsg = "Processing Audio Segments";
+      onProgress?.call(null, processMsg);
+
+      final Map segmentsInfo = await compute(
+        (message) => jsonDecode(decodeBZip2String(message)),
+        compressedText,
+      );
+
+      _segmentsBox = await Hive.openBox(boxName);
+      for (final ayahKey in segmentsInfo.keys) {
+        await _segmentsBox!.put(ayahKey, segmentsInfo[ayahKey]);
+      }
+
+      // Save reciter metadata
+      final ReciterInfoModel? resolvedMeta =
+          reciterMeta ??
+          getSegmentsSupportedReciters().cast<ReciterInfoModel?>().firstWhere(
+            (r) =>
+                r != null &&
+                r.segmentsUrl != null &&
+                (r.segmentsUrl == rawUrl ||
+                    rawUrl.endsWith(r.segmentsUrl!) ||
+                    praseStringToBoxName(r.segmentsUrl!) == boxName),
+            orElse: () => null,
+          );
+      if (resolvedMeta != null) {
+        await _segmentsBox?.put(_metaKey, resolvedMeta.toJson());
+      }
+
+      // Track downloaded box
+      final List<String> downloaded = getDownloadedBoxesNames();
+      if (!downloaded.contains(boxName)) {
+        downloaded.add(boxName);
+        await Hive.box("user").put(_allBoxKey, downloaded);
+      }
+
+      await changeSelectedBox(boxName);
+      return true;
+    } catch (e, s) {
+      log(
+        "Failed to process audio segments ($rawUrl): $e",
         stackTrace: s,
         name: "SegmentedResourcesManager",
       );

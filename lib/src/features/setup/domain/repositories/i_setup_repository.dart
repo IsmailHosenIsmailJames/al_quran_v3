@@ -5,4 +5,6 @@ abstract class ISetupRepository {
   Future<void> saveAppLanguage(String languageCode);
   Future<void> saveSetupComplete(bool isComplete);
   Future<bool> isSetupComplete();
+  Future<void> saveSetupInProgress(bool inProgress);
+  Future<bool> isSetupInProgress();
 }

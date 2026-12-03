@@ -6,7 +6,13 @@ import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_sleep_timer_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
 import "package:al_quran_v3/src/core/di/injection.dart";
+import "package:al_quran_v3/src/core/services/background_download_service.dart";
+import "package:al_quran_v3/src/features/audio/presentation/screens/audio_download_screen.dart";
 import "package:al_quran_v3/src/features/auth/presentation/cubit/auth_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/setup/data/datasources/setup_local_datasource.dart";
+import "package:al_quran_v3/src/features/setup/presentation/bloc/download_cubit.dart";
 import "package:al_quran_v3/src/features/sync/data/services/cloud_sync_service.dart";
 import "package:al_quran_v3/src/features/sync/presentation/cubit/sync_cubit.dart";
 import "package:al_quran_v3/src/features/daily_plan/presentation/cubit/streak_cubit.dart";
@@ -57,10 +63,10 @@ import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:flutter_localizations/flutter_localizations.dart"
     hide GlobalMaterialLocalizations, GlobalCupertinoLocalizations;
+import "package:al_quran_v3/src/core/audio/quran_audio_handler.dart";
 import "package:flutter_native_splash/flutter_native_splash.dart";
 import "package:google_fonts/google_fonts.dart";
 import "package:hive_ce_flutter/hive_flutter.dart";
-import "package:just_audio_background/just_audio_background.dart";
 import "package:just_audio_media_kit/just_audio_media_kit.dart";
 
 import "package:al_quran_v3/src/core/utils/navigator_key.dart";
@@ -115,15 +121,9 @@ Future<void> main() async {
     await platform_services.initAwesomeNotification();
 
     try {
-      await JustAudioBackground.init(
-        androidNotificationChannelId:
-            "com.ismail_hosen_james.al_quran_v3.channel.audio",
-        androidNotificationChannelName: "Quran Audio Playback",
-        androidNotificationOngoing: true,
-        androidNotificationIcon: "drawable/ic_stat_audio",
-      );
+      await QuranAudioHandler.init();
     } catch (e) {
-      log("Unable To Config JustAudioBackground with error: $e");
+      log("Unable To Config QuranAudioHandler with error: $e");
     }
   } else {
     // by default, windows and linux are enabled
@@ -283,12 +283,14 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   StreamSubscription? _syncSubscription;
+  StreamSubscription<String>? _downloadNavSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Auto-sync on startup if already authenticated
     try {
       final user = FirebaseAuth.instance.currentUser;
@@ -306,6 +308,33 @@ class _MyAppState extends State<MyApp> {
           getIt<ReciterCubit>().reload();
         } catch (_) {}
       });
+    } catch (_) {}
+
+    // Hydrate active background downloads & notification tap navigation
+    try {
+      if (getIt.isRegistered<BackgroundDownloadService>()) {
+        final bgService = getIt<BackgroundDownloadService>();
+        bgService.ensureListening();
+        _downloadNavSubscription = bgService.navigationEvents.listen(
+          _handleDownloadNotificationNavigation,
+        );
+        bgService.consumePendingNavigationTarget().then((target) {
+          if (target != null && target.isNotEmpty) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _handleDownloadNotificationNavigation(target);
+            });
+          }
+        });
+      }
+      if (getIt.isRegistered<MushafCubit>()) {
+        getIt<MushafCubit>().syncFromBackground();
+      }
+      if (getIt.isRegistered<AudioDownloadCubit>()) {
+        getIt<AudioDownloadCubit>().syncFromBackground();
+      }
+      if (!isSetupComplete() && getIt.isRegistered<DownloadCubit>()) {
+        getIt<DownloadCubit>().checkAndResumePendingSetup();
+      }
     } catch (_) {}
 
     // Check if launched directly from full-screen alarm notification
@@ -341,7 +370,55 @@ class _MyAppState extends State<MyApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      try {
+        if (getIt.isRegistered<MushafCubit>()) {
+          getIt<MushafCubit>().syncFromBackground();
+        }
+        if (getIt.isRegistered<AudioDownloadCubit>()) {
+          getIt<AudioDownloadCubit>().syncFromBackground();
+        }
+        if (!isSetupComplete() && getIt.isRegistered<DownloadCubit>()) {
+          getIt<DownloadCubit>().checkAndResumePendingSetup();
+        }
+        if (getIt.isRegistered<BackgroundDownloadService>()) {
+          getIt<BackgroundDownloadService>()
+              .consumePendingNavigationTarget()
+              .then((target) {
+            if (target != null && target.isNotEmpty) {
+              _handleDownloadNotificationNavigation(target);
+            }
+          });
+        }
+      } catch (_) {}
+    }
+  }
+
+  void _handleDownloadNotificationNavigation(String target) {
+    final navState = navigatorKey.currentState;
+    if (navState == null) return;
+    if (target == "mushaf") {
+      if (!isSetupComplete()) return;
+      navState.push(
+        MaterialPageRoute(builder: (_) => const KfgqpcV4LayoutScreen()),
+      );
+    } else if (target == "audio") {
+      if (!isSetupComplete()) return;
+      navState.push(
+        MaterialPageRoute(builder: (_) => const AudioDownloadScreen()),
+      );
+    } else if (target == "setup") {
+      if (!isSetupComplete() && getIt.isRegistered<DownloadCubit>()) {
+        getIt<DownloadCubit>().checkAndResumePendingSetup();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _downloadNavSubscription?.cancel();
     _syncSubscription?.cancel();
     super.dispose();
   }
@@ -386,6 +463,8 @@ class _MyAppState extends State<MyApp> {
         BlocProvider(create: (context) => getIt<QuickAccessCubit>()),
         BlocProvider(create: (context) => getIt<QuranHistoryCubit>()),
         BlocProvider(create: (context) => getIt<AudioDownloadCubit>()),
+        BlocProvider(create: (context) => getIt<MushafCubit>()),
+        BlocProvider(create: (context) => getIt<DownloadCubit>()),
         BlocProvider(create: (context) => getIt<AudioLoopCubit>()),
         BlocProvider(create: (context) => getIt<AyahToHighlight>()),
         BlocProvider(create: (context) => getIt<AutoScrollCubit>()),
@@ -550,6 +629,13 @@ class _MyAppState extends State<MyApp> {
 
   bool isSetupComplete() {
     final userBox = Hive.box("user");
+    if (userBox.get(
+          SetupLocalDataSource.keySetupInProgress,
+          defaultValue: false,
+        ) ==
+        true) {
+      return false;
+    }
     if (userBox.get("is_setup_complete", defaultValue: false) == true) {
       return true;
     }

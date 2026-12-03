@@ -175,9 +175,7 @@ class QuranTafsirFunction {
     bool isSetupProcess = false,
   }) async {
     void updateProgress(double? percentage, String name) {
-      if (onProgress != null) {
-        onProgress(percentage, name);
-      }
+      onProgress?.call(percentage, name);
     }
 
     updateProgress(null, "Downloading Tafsir: ${tafsirBook.name}");
@@ -194,10 +192,70 @@ class QuranTafsirFunction {
       return true;
     }
 
-    final tafsirBoxName = getTafsirBoxName(tafsirBook: tafsirBook);
+    try {
+      final String base = ApisUrls.base;
+      updateProgress(0.0, "Downloading: ${tafsirBook.name}");
+      final dio.Response response = await dio.Dio().get(
+        base + tafsirBook.fullPath,
+        onReceiveProgress: (received, total) {
+          if (total != -1) {
+            final double progress = received / total;
+            updateProgress(progress * 0.5, "Downloading: ${tafsirBook.name}");
+          }
+        },
+      );
 
+      return await _saveTafsirPayload(
+        tafsirBook: tafsirBook,
+        compressedText: response.data as String,
+        isSetupProcess: isSetupProcess,
+        onProgress: onProgress,
+      );
+    } catch (e, s) {
+      log(
+        "Error downloading or processing Tafsir '${tafsirBook.name}': $e\n$s",
+        name: "downloadResources",
+      );
+      updateProgress(null, "Error downloading Tafsir");
+      return false;
+    }
+  }
+
+  static Future<bool> importResourcesFromText({
+    required ResourcesModel tafsirBook,
+    required String compressedText,
+    bool isSetupProcess = false,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    if (await isAlreadyDownloaded(tafsirBook)) {
+      if (isSetupProcess) {
+        await setTafsirSelection(tafsirBook);
+      }
+      await init();
+      return true;
+    }
+
+    return _saveTafsirPayload(
+      tafsirBook: tafsirBook,
+      compressedText: compressedText,
+      isSetupProcess: isSetupProcess,
+      onProgress: onProgress,
+    );
+  }
+
+  static Future<bool> _saveTafsirPayload({
+    required ResourcesModel tafsirBook,
+    required String compressedText,
+    required bool isSetupProcess,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    void updateProgress(double? percentage, String name) {
+      onProgress?.call(percentage, name);
+    }
+
+    final tafsirBoxName = getTafsirBoxName(tafsirBook: tafsirBook);
     log(
-      "Starting download for Tafsir Box: $tafsirBoxName",
+      "Saving Tafsir Box: $tafsirBoxName",
       name: "downloadResources",
     );
 
@@ -223,27 +281,15 @@ class QuranTafsirFunction {
     }
 
     try {
-      String base = ApisUrls.base;
-      updateProgress(0.0, "Downloading: ${tafsirBook.name}");
-      dio.Response response = await dio.Dio().get(
-        base + tafsirBook.fullPath,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
-            double progress = received / total;
-            updateProgress(progress * 0.5, "Downloading: ${tafsirBook.name}");
-          }
-        },
-      );
-
       updateProgress(0.5, "Processing: ${tafsirBook.name}");
-      Map data = await compute(
+      final Map data = await compute(
         (message) => jsonDecode(decodeBZip2String(message)),
-        response.data,
+        compressedText,
       );
 
-      int totalEntries = data.length;
+      final int totalEntries = data.length;
       int processedEntries = 0;
-      for (String key in data.keys) {
+      for (final String key in data.keys) {
         await tafsirBox.put(key, data[key]);
         processedEntries++;
         if (processedEntries % 50 == 0 || processedEntries == totalEntries) {
@@ -262,7 +308,7 @@ class QuranTafsirFunction {
       }
 
       log(
-        "Tafsir '${tafsirBook.fullPath}' downloaded and processed successfully.",
+        "Tafsir '${tafsirBook.fullPath}' processed successfully.",
         name: "downloadResources",
       );
       await init();
@@ -270,7 +316,7 @@ class QuranTafsirFunction {
       return true;
     } catch (e, s) {
       log(
-        "Error downloading or processing Tafsir '${tafsirBook.name}': $e\n$s",
+        "Error processing Tafsir '${tafsirBook.name}': $e\n$s",
         name: "downloadResources",
       );
       updateProgress(null, "Error downloading Tafsir");

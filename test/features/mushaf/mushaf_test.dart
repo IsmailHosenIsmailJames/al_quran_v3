@@ -2,8 +2,10 @@ import "dart:async";
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/localization/language_cubit.dart";
+import "package:al_quran_v3/src/core/services/background_download_service.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/functions/theme_functions.dart";
+import "package:al_quran_v3/src/features/home/presentation/widgets/quran_tab/quran_quick_actions_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_remote_datasource.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/repositories/i_mushaf_repository.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart";
@@ -59,6 +61,7 @@ class _DelayedFirstCheckMushafRepository extends FakeMushafRepository {
 class FakeMushafRepository implements IMushafRepository {
   bool downloaded = false;
   int lastPage = 1;
+  int downloadCalls = 0;
 
   @override
   Future<bool> isMushafDownloaded() async => downloaded;
@@ -67,6 +70,7 @@ class FakeMushafRepository implements IMushafRepository {
   Future<void> downloadAndExtractMushaf({
     required Function(double progress, String status) onProgress,
   }) async {
+    downloadCalls++;
     onProgress(0.5, "Downloading");
     onProgress(1.0, "Done");
     downloaded = true;
@@ -91,6 +95,33 @@ class FakeMushafRepository implements IMushafRepository {
 
   @override
   Future<String> getMushafBasePath() async => "/fake/path/mushaf";
+}
+
+class _FakeMushafBgService extends BackgroundDownloadService {
+  final StreamController<MushafDownloadSnapshot> controller =
+      StreamController<MushafDownloadSnapshot>.broadcast();
+  MushafDownloadSnapshot currentSnapshot = const MushafDownloadSnapshot();
+
+  @override
+  bool get isNativeAndroidSupported => true;
+
+  @override
+  bool get isIosLocalNotificationSupported => false;
+
+  @override
+  Stream<MushafDownloadSnapshot> get mushafEvents => controller.stream;
+
+  @override
+  Future<void> ensureNotificationPermission() async {}
+
+  @override
+  Future<DownloadSnapshot> getSnapshot() async =>
+      DownloadSnapshot(mushaf: currentSnapshot);
+
+  @override
+  void dispose() {
+    controller.close();
+  }
 }
 
 void main() {
@@ -206,6 +237,169 @@ void main() {
         expect(cubit.state.hasError, isFalse);
         expect(cubit.state.dataReady, isFalse);
         await cubit.close();
+      },
+    );
+
+    test(
+      "MushafCubit single-flight guard ignores duplicate download calls and prepareForOpen preserves active download",
+      () async {
+        final gateRepo = _CancellableMushafRepository();
+        final cubit = MushafCubit(
+          checkDownloadedUseCase: CheckMushafDownloadedUseCase(gateRepo),
+          downloadUseCase: DownloadMushafUseCase(gateRepo),
+          deleteUseCase: DeleteMushafUseCase(gateRepo),
+          getLastPageUseCase: GetMushafLastPageUseCase(gateRepo),
+          saveLastPageUseCase: SaveMushafLastPageUseCase(gateRepo),
+          getBasePathUseCase: GetMushafBasePathUseCase(gateRepo),
+        );
+
+        await cubit.checkStatus();
+        final firstCall = cubit.downloadMushaf();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(cubit.state.isDownloading, isTrue);
+        expect(cubit.state.downloadProgress, equals(0.25));
+
+        // Simulate tapping download again or re-entering screen via prepareForOpen
+        await cubit.downloadMushaf();
+        await cubit.prepareForOpen(initialPage: 15);
+        await cubit.checkStatus();
+
+        expect(cubit.state.isDownloading, isTrue);
+        expect(cubit.state.downloadProgress, equals(0.25));
+
+        gateRepo.downloadGate.complete();
+        await firstCall;
+        expect(cubit.state.isDownloading, isFalse);
+        expect(cubit.state.dataReady, isTrue);
+        expect(cubit.state.currentPage, equals(15));
+        await cubit.close();
+      },
+    );
+
+    test(
+      "MushafCubit syncs live progress and completion from BackgroundDownloadService",
+      () async {
+        final bg = _FakeMushafBgService()
+          ..currentSnapshot = const MushafDownloadSnapshot(
+            status: "downloading",
+            progress: 0.35,
+            message: "Downloading 17.0 / 49.0 MB",
+          );
+        final cubit = MushafCubit(
+          checkDownloadedUseCase: checkDownloadedUseCase,
+          downloadUseCase: downloadUseCase,
+          deleteUseCase: deleteUseCase,
+          getLastPageUseCase: getLastPageUseCase,
+          saveLastPageUseCase: saveLastPageUseCase,
+          getBasePathUseCase: GetMushafBasePathUseCase(fakeRepo),
+          backgroundDownloadService: bg,
+        );
+
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isDownloading, isTrue);
+        expect(cubit.state.downloadProgress, closeTo(0.35, 0.001));
+
+        bg.controller.add(
+          const MushafDownloadSnapshot(
+            status: "extracting",
+            progress: 0.72,
+            message: "Extracting Data...",
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isExtracting, isTrue);
+        expect(cubit.state.downloadProgress, closeTo(0.72, 0.001));
+
+        bg.controller.add(
+          const MushafDownloadSnapshot(
+            status: "completed",
+            progress: 1.0,
+            message: "Done",
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(cubit.state.isDownloading, isFalse);
+        expect(cubit.state.dataReady, isTrue);
+
+        await cubit.close();
+        bg.dispose();
+      },
+    );
+  });
+
+  group("QuranQuickActionsBar Mushaf progress sync", () {
+    testWidgets(
+      "shows Mushaf download percentage badge when downloading and renders cleanly without MushafCubit",
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues({});
+        await ThemeFunctions.initThemeFunction();
+        final themeCubit = ThemeCubit();
+        final languageCubit = LanguageCubit(null);
+
+        // 1. Without MushafCubit in tree
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: Scaffold(body: QuranQuickActionsBar()),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text("Mushaf"), findsOneWidget);
+
+        // 2. With MushafCubit actively downloading
+        final gateRepo = _CancellableMushafRepository();
+        final mushafCubit = MushafCubit(
+          checkDownloadedUseCase: CheckMushafDownloadedUseCase(gateRepo),
+          downloadUseCase: DownloadMushafUseCase(gateRepo),
+          deleteUseCase: DeleteMushafUseCase(gateRepo),
+          getLastPageUseCase: GetMushafLastPageUseCase(gateRepo),
+          saveLastPageUseCase: SaveMushafLastPageUseCase(gateRepo),
+          getBasePathUseCase: GetMushafBasePathUseCase(gateRepo),
+        );
+        await mushafCubit.checkStatus();
+        final dlFuture = mushafCubit.downloadMushaf();
+        await tester.pump();
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+              BlocProvider.value(value: mushafCubit),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: Scaffold(body: QuranQuickActionsBar()),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text("25%"), findsOneWidget);
+
+        gateRepo.downloadGate.complete();
+        await dlFuture;
+        await mushafCubit.close();
+        await languageCubit.close();
+        await themeCubit.close();
       },
     );
   });

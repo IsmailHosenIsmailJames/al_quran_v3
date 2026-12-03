@@ -9,6 +9,7 @@
     <!-- just audio background -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- just audio background -->
     
     <!-- notifications -->
@@ -130,12 +131,12 @@
                 android:resource="@xml/ayah_widget_large_info" />
         </receiver>
 
-        <!-- for just audio background -->
-        <!-- ADD THIS "SERVICE" element -->
+        <!-- audio_service foreground media playback -->
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback"
+            android:stopWithTask="false"
             tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
@@ -152,6 +153,13 @@
             </intent-filter>
         </receiver>
         <!-- for just audio background -->
+
+        <service
+            android:name="com.ismail_hosen_james.al_quran_v3.QuranDownloadService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
 
         <!-- flutter -->
         <meta-data

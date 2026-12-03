@@ -40,24 +40,30 @@ class LocationResourcesFunction {
           .timeout(const Duration(seconds: 25));
 
       if (response.statusCode == 200) {
-        final String? appDataPath = await getApplicationDataPath();
-        if (appDataPath == null) return false;
-
-        final file = File(path.join(appDataPath, _fileName));
-
-        // Ensure the directory exists
-        if (!await file.parent.exists()) {
-          await file.parent.create(recursive: true);
-        }
-
-        // Save the compressed text exactly as received
-        await file.writeAsString(response.body);
-        _cachedLocationData = null;
-        return true;
+        return await saveLocationResourceFromText(response.body);
       }
       return false;
     } catch (e) {
       debugPrint("Error downloading location resources: $e");
+      return false;
+    }
+  }
+
+  static Future<bool> saveLocationResourceFromText(String compressedText) async {
+    try {
+      final String? appDataPath = await getApplicationDataPath();
+      if (appDataPath == null) return false;
+
+      final file = File(path.join(appDataPath, _fileName));
+      if (!await file.parent.exists()) {
+        await file.parent.create(recursive: true);
+      }
+
+      await file.writeAsString(compressedText);
+      _cachedLocationData = null;
+      return true;
+    } catch (e) {
+      debugPrint("Error saving location resources: $e");
       return false;
     }
   }

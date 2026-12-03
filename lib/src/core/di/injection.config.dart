@@ -14,6 +14,8 @@ import 'package:al_quran_v3/src/core/audio/audio_session_coordinator.dart'
     as _i54;
 import 'package:al_quran_v3/src/core/localization/language_cubit.dart' as _i178;
 import 'package:al_quran_v3/src/core/localization/languages.dart' as _i498;
+import 'package:al_quran_v3/src/core/services/background_download_service.dart'
+    as _i460;
 import 'package:al_quran_v3/src/core/theme/controller/theme_cubit.dart'
     as _i376;
 import 'package:al_quran_v3/src/features/about/data/datasources/about_local_datasource.dart'
@@ -47,7 +49,7 @@ import 'package:al_quran_v3/src/features/audio/presentation/cubit/player_positio
 import 'package:al_quran_v3/src/features/audio/presentation/cubit/player_state_cubit.dart'
     as _i525;
 import 'package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart'
-    as _i460;
+    as _i461;
 import 'package:al_quran_v3/src/features/auth/data/datasources/firebase_auth_datasource.dart'
     as _i1061;
 import 'package:al_quran_v3/src/features/auth/presentation/cubit/auth_cubit.dart'
@@ -249,7 +251,7 @@ import 'package:al_quran_v3/src/features/tafsir/domain/repositories/i_tafsir_rep
 import 'package:al_quran_v3/src/features/tafsir/domain/usecases/get_tafsir_usecase.dart'
     as _i663;
 import 'package:al_quran_v3/src/features/tajweed_guide/data/datasources/tajweed_guide_local_data_source.dart'
-    as _i461;
+    as _i462;
 import 'package:al_quran_v3/src/features/tajweed_guide/data/repositories/tajweed_guide_repository_impl.dart'
     as _i1041;
 import 'package:al_quran_v3/src/features/tajweed_guide/domain/repositories/tajweed_guide_repository.dart'
@@ -257,7 +259,7 @@ import 'package:al_quran_v3/src/features/tajweed_guide/domain/repositories/tajwe
 import 'package:al_quran_v3/src/features/tajweed_guide/domain/usecases/get_tajweed_rules_usecase.dart'
     as _i33;
 import 'package:al_quran_v3/src/features/tajweed_guide/presentation/cubit/tajweed_guide_cubit.dart'
-    as _i462;
+    as _i463;
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
 
@@ -277,15 +279,16 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i54.AudioSessionCoordinator>(
       () => _i54.AudioSessionCoordinator(),
     );
+    gh.lazySingleton<_i460.BackgroundDownloadService>(
+      () => _i460.BackgroundDownloadService(),
+      dispose: (i) => i.dispose(),
+    );
     gh.lazySingleton<_i376.ThemeCubit>(() => _i376.ThemeCubit());
     gh.lazySingleton<_i190.AboutLocalDataSource>(
       () => _i190.AboutLocalDataSource(),
     );
     gh.lazySingleton<_i712.AudioLocalDataSource>(
       () => _i712.AudioLocalDataSource(),
-    );
-    gh.lazySingleton<_i949.AudioDownloadCubit>(
-      () => _i949.AudioDownloadCubit(),
     );
     gh.lazySingleton<_i146.AudioLoopCubit>(() => _i146.AudioLoopCubit());
     gh.lazySingleton<_i699.AudioSleepTimerCubit>(
@@ -298,7 +301,7 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i793.PlayerPositionCubit(),
     );
     gh.lazySingleton<_i525.PlayerStateCubit>(() => _i525.PlayerStateCubit());
-    gh.lazySingleton<_i460.ReciterCubit>(() => _i460.ReciterCubit());
+    gh.lazySingleton<_i461.ReciterCubit>(() => _i461.ReciterCubit());
     gh.lazySingleton<_i25.StreakLocalDataSource>(
       () => _i25.StreakLocalDataSource(),
     );
@@ -377,8 +380,8 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i405.SearchQuranUseCase>(
       () => _i405.SearchQuranUseCase(gh<_i656.QuranSearchDataSource>()),
     );
-    gh.lazySingleton<_i461.TajweedGuideLocalDataSource>(
-      () => _i461.TajweedGuideLocalDataSourceImpl(),
+    gh.lazySingleton<_i462.TajweedGuideLocalDataSource>(
+      () => _i462.TajweedGuideLocalDataSourceImpl(),
     );
     gh.lazySingleton<_i502.IQuranResourcesRepository>(
       () => _i456.QuranResourcesRepositoryImpl(
@@ -457,7 +460,7 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i619.TajweedGuideRepository>(
       () => _i1041.TajweedGuideRepositoryImpl(
-        localDataSource: gh<_i461.TajweedGuideLocalDataSource>(),
+        localDataSource: gh<_i462.TajweedGuideLocalDataSource>(),
       ),
     );
     gh.lazySingleton<_i820.StreakCubit>(
@@ -492,6 +495,11 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i888.PrayerTimeRepositoryImpl(
         gh<_i104.PrayerTimeCalculatorDataSource>(),
         gh<_i329.PrayerTimeLocalDataSource>(),
+      ),
+    );
+    gh.lazySingleton<_i949.AudioDownloadCubit>(
+      () => _i949.AudioDownloadCubit(
+        backgroundDownloadService: gh<_i460.BackgroundDownloadService>(),
       ),
     );
     gh.lazySingleton<_i318.IMushafRepository>(
@@ -559,16 +567,6 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i22.SaveLocationUseCase>(
       () => _i22.SaveLocationUseCase(gh<_i856.LocationRepository>()),
     );
-    gh.factory<_i852.MushafCubit>(
-      () => _i852.MushafCubit(
-        checkDownloadedUseCase: gh<_i1044.CheckMushafDownloadedUseCase>(),
-        downloadUseCase: gh<_i1044.DownloadMushafUseCase>(),
-        deleteUseCase: gh<_i1044.DeleteMushafUseCase>(),
-        getLastPageUseCase: gh<_i1044.GetMushafLastPageUseCase>(),
-        saveLastPageUseCase: gh<_i1044.SaveMushafLastPageUseCase>(),
-        getBasePathUseCase: gh<_i1044.GetMushafBasePathUseCase>(),
-      ),
-    );
     gh.lazySingleton<_i219.GetRecitationsUseCase>(
       () => _i219.GetRecitationsUseCase(gh<_i818.IAudioRepository>()),
     );
@@ -585,6 +583,17 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i570.GetSurahInfoUseCase>(
       () => _i570.GetSurahInfoUseCase(gh<_i723.ISurahInfoRepository>()),
+    );
+    gh.lazySingleton<_i852.MushafCubit>(
+      () => _i852.MushafCubit(
+        checkDownloadedUseCase: gh<_i1044.CheckMushafDownloadedUseCase>(),
+        downloadUseCase: gh<_i1044.DownloadMushafUseCase>(),
+        deleteUseCase: gh<_i1044.DeleteMushafUseCase>(),
+        getLastPageUseCase: gh<_i1044.GetMushafLastPageUseCase>(),
+        saveLastPageUseCase: gh<_i1044.SaveMushafLastPageUseCase>(),
+        getBasePathUseCase: gh<_i1044.GetMushafBasePathUseCase>(),
+        backgroundDownloadService: gh<_i460.BackgroundDownloadService>(),
+      ),
     );
     gh.lazySingleton<_i556.GetPrayerTimesUseCase>(
       () => _i556.GetPrayerTimesUseCase(gh<_i451.PrayerTimeRepository>()),
@@ -612,10 +621,13 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i289.GetHistoryUseCase>(
       () => _i289.GetHistoryUseCase(gh<_i170.IHistoryRepository>()),
     );
-    gh.factory<_i708.DownloadCubit>(
+    gh.lazySingleton<_i708.DownloadCubit>(
       () => _i708.DownloadCubit(
         downloadSetupResourcesUseCase:
             gh<_i1025.DownloadSetupResourcesUseCase>(),
+        backgroundDownloadService: gh<_i460.BackgroundDownloadService>(),
+        resourceRepository: gh<_i720.IResourceRepository>(),
+        setupRepository: gh<_i670.ISetupRepository>(),
       ),
     );
     gh.factory<_i103.OthersSettingsCubit>(
@@ -653,8 +665,8 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i979.TriggerAlignmentVibrationUseCase>(),
       ),
     );
-    gh.factory<_i462.TajweedGuideCubit>(
-      () => _i462.TajweedGuideCubit(
+    gh.factory<_i463.TajweedGuideCubit>(
+      () => _i463.TajweedGuideCubit(
         getTajweedRulesUseCase: gh<_i33.GetTajweedRulesUseCase>(),
       ),
     );

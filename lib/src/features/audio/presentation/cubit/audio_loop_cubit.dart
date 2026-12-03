@@ -1,3 +1,4 @@
+import "package:al_quran_v3/src/core/audio/quran_audio_handler.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
@@ -40,6 +41,7 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
     if (!isClosed) {
       emit(state.copyWith(loopMode: mode));
     }
+    QuranAudioHandler.instance?.refreshNotificationState();
   }
 
   Future<void> toggleQuickLoopMode() async {
@@ -103,6 +105,7 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
         ),
       );
     }
+    QuranAudioHandler.instance?.refreshNotificationState();
   }
 
   void updateCurrentAyahRepeat(int repeatNumber) {
