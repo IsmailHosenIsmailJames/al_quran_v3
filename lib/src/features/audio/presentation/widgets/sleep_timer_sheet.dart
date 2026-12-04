@@ -34,6 +34,8 @@ Future<void> showSleepTimerSheet(BuildContext context) async {
   } else {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const SleepTimerSheet(),
     );
@@ -48,7 +50,7 @@ class SleepTimerSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final themeState = context.read<ThemeCubit>().state;
+    final themeState = context.watch<ThemeCubit>().state;
     final isDark = theme.brightness == Brightness.dark;
 
     return Container(
@@ -124,6 +126,34 @@ class SleepTimerSheet extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (sleepState.mode == SleepTimerMode.timed)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: ActionChip(
+                          label: const Text("+5 min"),
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: themeState.primary,
+                          ),
+                          backgroundColor: themeState.primary.withValues(
+                            alpha: isDark ? 0.18 : 0.1,
+                          ),
+                          side: BorderSide(
+                            color: themeState.primary.withValues(alpha: 0.3),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          onPressed: () {
+                            cubit.startTimed(
+                              Duration(
+                                seconds: sleepState.remainingSeconds + 300,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     IconButton(
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close_rounded),
@@ -137,8 +167,23 @@ class SleepTimerSheet extends StatelessWidget {
                   children: _minutePresets.map((mins) {
                     return ActionChip(
                       label: Text("$mins min"),
+                      labelStyle: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark
+                            ? Colors.grey.shade200
+                            : Colors.grey.shade800,
+                      ),
+                      backgroundColor: isDark
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : Colors.white,
+                      side: BorderSide(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.grey.shade300,
+                      ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(roundedRadius),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       onPressed: () {
                         cubit.startTimed(Duration(minutes: mins));
@@ -147,55 +192,41 @@ class SleepTimerSheet extends StatelessWidget {
                     );
                   }).toList(),
                 ),
-                const Gap(12),
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(roundedRadius),
-                  ),
-                  leading: Icon(
-                    FluentIcons.text_align_right_24_regular,
-                    color: sleepState.mode == SleepTimerMode.endOfAyah
-                        ? themeState.primary
-                        : null,
-                  ),
-                  title: const Text("Stop after current Ayah"),
-                  trailing: sleepState.mode == SleepTimerMode.endOfAyah
-                      ? Icon(Icons.check_rounded, color: themeState.primary)
-                      : null,
+                const Gap(14),
+                _buildBoundaryTile(
+                  context: context,
+                  icon: FluentIcons.text_align_right_24_regular,
+                  title: "Stop after current Ayah",
+                  isSelected: sleepState.mode == SleepTimerMode.endOfAyah,
+                  primary: themeState.primary,
+                  isDark: isDark,
                   onTap: () {
                     cubit.setStopAfterCurrentAyah();
                     Navigator.pop(context);
                   },
                 ),
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(roundedRadius),
-                  ),
-                  leading: Icon(
-                    FluentIcons.book_24_regular,
-                    color: sleepState.mode == SleepTimerMode.endOfSurah
-                        ? themeState.primary
-                        : null,
-                  ),
-                  title: const Text("Stop after current Surah"),
-                  trailing: sleepState.mode == SleepTimerMode.endOfSurah
-                      ? Icon(Icons.check_rounded, color: themeState.primary)
-                      : null,
+                const Gap(6),
+                _buildBoundaryTile(
+                  context: context,
+                  icon: FluentIcons.book_24_regular,
+                  title: "Stop after current Surah",
+                  isSelected: sleepState.mode == SleepTimerMode.endOfSurah,
+                  primary: themeState.primary,
+                  isDark: isDark,
                   onTap: () {
                     cubit.setStopAfterCurrentSurah();
                     Navigator.pop(context);
                   },
                 ),
                 if (sleepState.isActive) ...[
-                  const Gap(10),
+                  const Gap(12),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.redAccent,
                         side: const BorderSide(color: Colors.redAccent),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(roundedRadius),
                         ),
@@ -213,6 +244,56 @@ class SleepTimerSheet extends StatelessWidget {
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildBoundaryTile({
+    required BuildContext context,
+    required IconData icon,
+    required String title,
+    required bool isSelected,
+    required Color primary,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isSelected
+            ? primary.withValues(alpha: isDark ? 0.16 : 0.08)
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.03)
+                  : Colors.grey.shade50),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isSelected
+              ? primary.withValues(alpha: 0.35)
+              : (isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.grey.shade200),
+        ),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        leading: Icon(
+          icon,
+          color: isSelected
+              ? primary
+              : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? primary : null,
+          ),
+        ),
+        trailing: isSelected
+            ? Icon(Icons.check_rounded, color: primary)
+            : null,
+        onTap: onTap,
       ),
     );
   }

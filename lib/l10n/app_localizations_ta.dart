@@ -2041,4 +2041,38 @@ class AppLocalizationsTa extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'கணினி அலாரம் ஒலி';
+
+  @override
+  String get customCoordinatesOrAddress => 'தனிப்பயன் ஆயத்தொலைவுகள் / முகவரி';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'முகவரியைத் தேடவும் அல்லது அட்சரேகை & தீர்க்கரேகையை உள்ளிடவும்';
+
+  @override
+  String get addressOrTownHint => 'முகவரி அல்லது நகரத்தின் பெயர்';
+
+  @override
+  String get latitudeRangeLabel => 'அட்சரேகை (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'தீர்க்கரேகை (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'விருப்ப நகரம் / பெயர்';
+
+  @override
+  String get invalidLatitudeError =>
+      'அட்சரேகை -90 முதல் 90 வரை இருக்க வேண்டும்';
+
+  @override
+  String get invalidLongitudeError =>
+      'தீர்க்கரேகை -180 முதல் 180 வரை இருக்க வேண்டும்';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'திசைகாட்டி துல்லியம் குறைவு — அளவீடு செய்ய தொலைபேசியை 8 வடிவில் அசைக்கவும்';
+
+  @override
+  String get distanceLabel => 'தூரம்';
 }

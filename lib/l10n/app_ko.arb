@@ -597,5 +597,15 @@
   "exactAlarmPermission": "정확한 알람",
   "exactAlarmPermissionDesc": "기도 시간에 정확히 알림을 울립니다",
   "appDefaultTone": "앱 기본음",
-  "systemAlarmTone": "시스템 알람음"
+  "systemAlarmTone": "시스템 알람음",
+  "customCoordinatesOrAddress": "사용자 지정 좌표 / 주소",
+  "customCoordinatesOrAddressDesc": "주소를 검색하거나 위도 및 경도를 입력하세요",
+  "addressOrTownHint": "주소 또는 도시 이름",
+  "latitudeRangeLabel": "위도 (-90..90)",
+  "longitudeRangeLabel": "경도 (-180..180)",
+  "optionalCityLabelHint": "도시 / 라벨(선택 사항)",
+  "invalidLatitudeError": "위도는 -90에서 90 사이여야 합니다",
+  "invalidLongitudeError": "경도는 -180에서 180 사이여야 합니다",
+  "lowCompassAccuracyCalibration": "나침반 정확도가 낮습니다 — 보정하려면 휴대전화를 8자 모양으로 흔드세요",
+  "distanceLabel": "거리"
 }

@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Tam Zamanlı Alarmlar",
   "exactAlarmPermissionDesc": "Namaz vakitlerinde tam vaktinde bildirim gönderir",
   "appDefaultTone": "Uygulama Varsayılan Sesi",
-  "systemAlarmTone": "Sistem Alarm Sesi"
+  "systemAlarmTone": "Sistem Alarm Sesi",
+  "customCoordinatesOrAddress": "Özel Koordinatlar / Adres",
+  "customCoordinatesOrAddressDesc": "Bir adres arayın veya enlem ve boylam girin",
+  "addressOrTownHint": "Adres veya şehir adı",
+  "latitudeRangeLabel": "Enlem (-90..90)",
+  "longitudeRangeLabel": "Boylam (-180..180)",
+  "optionalCityLabelHint": "İsteğe bağlı şehir / etiket",
+  "invalidLatitudeError": "Enlem -90 ile 90 arasında olmalıdır",
+  "invalidLongitudeError": "Boylam -180 ile 180 arasında olmalıdır",
+  "lowCompassAccuracyCalibration": "Pusula doğruluğu düşük — kalibre etmek için telefonu 8 şeklinde sallayın",
+  "distanceLabel": "Mesafe"
 }

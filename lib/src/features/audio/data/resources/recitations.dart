@@ -157,7 +157,7 @@ List<Map<String, dynamic>> recitationsInfoList = [
   },
 
   {
-    "link": "https://everyayah.com/data/Ibrahim_Akhdar_64kbps",
+    "link": "https://everyayah.com/data/Ibrahim_Akhdar_32kbps",
     "name": "Ibrahim Akhdar",
     "style": "Murattal",
     "img":

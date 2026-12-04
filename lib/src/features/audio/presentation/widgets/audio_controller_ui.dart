@@ -35,7 +35,7 @@ class AudioControllerUi extends StatefulWidget {
 class _AudioControllerUiState extends State<AudioControllerUi> {
   @override
   Widget build(BuildContext context) {
-    final themeState = context.read<ThemeCubit>().state;
+    final themeState = context.watch<ThemeCubit>().state;
     final l10n = AppLocalizations.of(context);
     final screenWidth = MediaQuery.of(context).size.width;
     final isLandscape = screenWidth > 600;
@@ -442,14 +442,34 @@ class _AudioControllerUiState extends State<AudioControllerUi> {
               ),
 
               IconButton(
-                iconSize: 18,
+                iconSize: 20,
                 visualDensity: VisualDensity.compact,
                 tooltip: "Ayah Range & Memorization",
-                icon: Icon(
-                  FluentIcons.arrow_repeat_all_20_regular,
-                  color: context.watch<AudioLoopCubit>().state.isRangeActive
-                      ? themeState.primary
-                      : (isDark ? Colors.grey.shade600 : Colors.grey.shade400),
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(
+                      Icons.playlist_play_rounded,
+                      color: context.watch<AudioLoopCubit>().state.isRangeActive
+                          ? themeState.primary
+                          : (isDark
+                                ? Colors.grey.shade500
+                                : Colors.grey.shade500),
+                    ),
+                    if (context.watch<AudioLoopCubit>().state.isRangeActive)
+                      Positioned(
+                        right: -1,
+                        top: 0,
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: themeState.primary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 onPressed: () {
                   popupAyahRangeSelector(

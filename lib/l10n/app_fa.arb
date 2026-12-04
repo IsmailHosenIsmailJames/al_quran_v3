@@ -859,5 +859,15 @@
   "exactAlarmPermission": "هشدارهای دقیق",
   "exactAlarmPermissionDesc": "اعلان‌ها را دقیقاً در زمان‌های نماز فعال می‌کند",
   "appDefaultTone": "صدای پیش‌فرض برنامه",
-  "systemAlarmTone": "صدای زنگ سیستم"
+  "systemAlarmTone": "صدای زنگ سیستم",
+  "customCoordinatesOrAddress": "مختصات سفارشی / نشانی",
+  "customCoordinatesOrAddressDesc": "نشانی را جستجو کنید یا عرض و طول جغرافیایی را وارد کنید",
+  "addressOrTownHint": "نشانی یا نام شهر",
+  "latitudeRangeLabel": "عرض (-90..90)",
+  "longitudeRangeLabel": "طول (-180..180)",
+  "optionalCityLabelHint": "شهر / برچسب اختیاری",
+  "invalidLatitudeError": "عرض جغرافیایی باید بین -90 و 90 باشد",
+  "invalidLongitudeError": "طول جغرافیایی باید بین -180 و 180 باشد",
+  "lowCompassAccuracyCalibration": "دقت قطب‌نما کم است — برای کالیبره کردن گوشی را به شکل ۸ حرکت دهید",
+  "distanceLabel": "فاصله"
 }

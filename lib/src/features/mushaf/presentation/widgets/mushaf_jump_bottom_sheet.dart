@@ -1,5 +1,7 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
+import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:material_ui/material_ui.dart";
@@ -107,9 +109,13 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
         } else {
           _filteredSurahs = _allSurahs.where((s) {
             final matchEng = s.englishName.toLowerCase().contains(query);
+            final matchLocalized = getSurahName(
+              context,
+              s.surahNumber,
+            ).toLowerCase().contains(query);
             final matchAr = s.arabicName.contains(query);
             final matchNum = s.surahNumber.toString() == query;
-            return matchEng || matchAr || matchNum;
+            return matchEng || matchLocalized || matchAr || matchNum;
           }).toList();
         }
       });
@@ -433,7 +439,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
                   ),
                   alignment: Alignment.center,
                   child: Text(
-                    surah.surahNumber.toString(),
+                    localizedNumber(context, surah.surahNumber),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: themeState.primary,
@@ -442,14 +448,14 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
                   ),
                 ),
                 title: Text(
-                  surah.englishName,
+                  getSurahName(context, surah.surahNumber),
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white : Colors.grey.shade900,
                   ),
                 ),
                 subtitle: Text(
-                  "${surah.revelationType == 'makkah' ? l10n.makki : l10n.madani} • ${surah.versesCount} ${l10n.verses} • ${l10n.page} ${surah.startPage}",
+                  "${surah.revelationType == 'makkah' ? l10n.makki : l10n.madani} • ${localizedNumber(context, surah.versesCount)} ${l10n.verses} • ${l10n.page} ${localizedNumber(context, surah.startPage)}",
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
@@ -493,7 +499,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
             ),
             alignment: Alignment.center,
             child: Text(
-              juz.juzNumber.toString(),
+              localizedNumber(context, juz.juzNumber),
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: themeState.primary,
@@ -502,7 +508,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
             ),
           ),
           title: Text(
-            "${l10n.juz} ${juz.juzNumber}",
+            "${l10n.juz} ${localizedNumber(context, juz.juzNumber)}",
             style: TextStyle(
               fontWeight: FontWeight.w600,
               color: isDark ? Colors.white : Colors.grey.shade900,
@@ -529,7 +535,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
               ),
             ),
             child: Text(
-              "${l10n.page} ${juz.startPage}",
+              "${l10n.page} ${localizedNumber(context, juz.startPage)}",
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,

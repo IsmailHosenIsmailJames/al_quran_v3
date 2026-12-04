@@ -2026,4 +2026,37 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Mlio wa Kengele ya Mfumo';
+
+  @override
+  String get customCoordinatesOrAddress => 'Kuratibu Maalum / Anwani';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Tafuta anwani au weka latitudo na longitudo';
+
+  @override
+  String get addressOrTownHint => 'Anwani au jina la mji';
+
+  @override
+  String get latitudeRangeLabel => 'Lat (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Lon (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Mji / jina la hiari';
+
+  @override
+  String get invalidLatitudeError => 'Latitudo lazima iwe kati ya -90 na 90';
+
+  @override
+  String get invalidLongitudeError =>
+      'Longitudo lazima iwe kati ya -180 na 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Usahihi wa dira uko chini — zungusha simu kwa umbo la 8 kurekebisha';
+
+  @override
+  String get distanceLabel => 'Umbali';
 }

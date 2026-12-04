@@ -4,19 +4,55 @@ import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_download_view.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_reader_view.dart";
-import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
+import "package:material_ui/material_ui.dart";
 
 /// Main entry point for the KFGQPC V4 Mushaf feature.
-class KfgqpcV4LayoutScreen extends StatelessWidget {
-  const KfgqpcV4LayoutScreen({super.key});
+class KfgqpcV4LayoutScreen extends StatefulWidget {
+  final int? initialPage;
+
+  const KfgqpcV4LayoutScreen({super.key, this.initialPage});
+
+  @override
+  State<KfgqpcV4LayoutScreen> createState() => _KfgqpcV4LayoutScreenState();
+}
+
+class _KfgqpcV4LayoutScreenState extends State<KfgqpcV4LayoutScreen> {
+  late final MushafCubit _cubit;
+  bool _provideLocally = false;
+
+  @override
+  void initState() {
+    super.initState();
+    MushafCubit? ancestorCubit;
+    try {
+      ancestorCubit = context.read<MushafCubit>();
+    } catch (_) {
+      ancestorCubit = null;
+    }
+
+    if (ancestorCubit != null) {
+      _cubit = ancestorCubit;
+      _provideLocally = false;
+    } else {
+      _cubit = getIt<MushafCubit>();
+      _provideLocally = true;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _cubit.prepareForOpen(initialPage: widget.initialPage);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => getIt<MushafCubit>(),
-      child: const _MushafViewOrchestrator(),
-    );
+    const view = _MushafViewOrchestrator();
+    if (_provideLocally) {
+      return BlocProvider<MushafCubit>.value(value: _cubit, child: view);
+    }
+    return view;
   }
 }
 
@@ -32,9 +68,10 @@ class _MushafViewOrchestrator extends StatelessWidget {
       buildWhen: (prev, curr) =>
           prev.isChecking != curr.isChecking ||
           prev.dataReady != curr.dataReady ||
+          prev.baseDirPath != curr.baseDirPath ||
           (curr.dataReady && prev.currentPage != curr.currentPage),
       builder: (context, state) {
-        if (state.isChecking) {
+        if (state.isChecking && !state.isDownloading && !state.isExtracting) {
           return Scaffold(
             backgroundColor: isDark
                 ? const Color(0xFF121212)

@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Alarmes exactes",
   "exactAlarmPermissionDesc": "Déclenche les notifications précisément aux heures de prière",
   "appDefaultTone": "Son par défaut de l'application",
-  "systemAlarmTone": "Sonnerie d'alarme système"
+  "systemAlarmTone": "Sonnerie d'alarme système",
+  "customCoordinatesOrAddress": "Coordonnées personnalisées / Adresse",
+  "customCoordinatesOrAddressDesc": "Rechercher une adresse ou saisir la latitude et la longitude",
+  "addressOrTownHint": "Adresse ou nom de ville",
+  "latitudeRangeLabel": "Lat (-90..90)",
+  "longitudeRangeLabel": "Lon (-180..180)",
+  "optionalCityLabelHint": "Ville / libellé facultatif",
+  "invalidLatitudeError": "La latitude doit être comprise entre -90 et 90",
+  "invalidLongitudeError": "La longitude doit être comprise entre -180 et 180",
+  "lowCompassAccuracyCalibration": "Précision faible — effectuez un mouvement en 8 avec le téléphone pour calibrer",
+  "distanceLabel": "Distance"
 }

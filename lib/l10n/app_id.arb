@@ -859,5 +859,15 @@
   "exactAlarmPermission": "Alarm Tepat",
   "exactAlarmPermissionDesc": "Memicu notifikasi tepat pada waktu shalat",
   "appDefaultTone": "Nada Default Aplikasi",
-  "systemAlarmTone": "Nada Alarm Sistem"
+  "systemAlarmTone": "Nada Alarm Sistem",
+  "customCoordinatesOrAddress": "Koordinat Kustom / Alamat",
+  "customCoordinatesOrAddressDesc": "Cari alamat atau masukkan garis lintang & bujur",
+  "addressOrTownHint": "Alamat atau nama kota",
+  "latitudeRangeLabel": "Lintang (-90..90)",
+  "longitudeRangeLabel": "Bujur (-180..180)",
+  "optionalCityLabelHint": "Kota / label opsional",
+  "invalidLatitudeError": "Garis lintang harus antara -90 dan 90",
+  "invalidLongitudeError": "Garis bujur harus antara -180 dan 180",
+  "lowCompassAccuracyCalibration": "Akurasi kompas rendah — gerakkan ponsel membentuk angka 8 untuk kalibrasi",
+  "distanceLabel": "Jarak"
 }

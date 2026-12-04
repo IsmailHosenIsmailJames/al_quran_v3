@@ -859,5 +859,15 @@
   "exactAlarmPermission": "دقیق الارمونه",
   "exactAlarmPermissionDesc": "د لمانځه په وخت کې دقیق خبرتیاوې پیلوي",
   "appDefaultTone": "د اپلیکیشن ډیفالټ غږ",
-  "systemAlarmTone": "د سیسټم د الارم غږ"
+  "systemAlarmTone": "د سیسټم د الارم غږ",
+  "customCoordinatesOrAddress": "ځانګړي همغږي / پته",
+  "customCoordinatesOrAddressDesc": "پته ولټوئ یا عرض البلد او طول البلد دننه کړئ",
+  "addressOrTownHint": "پته یا د ښار نوم",
+  "latitudeRangeLabel": "عرض البلد (-90..90)",
+  "longitudeRangeLabel": "طول البلد (-180..180)",
+  "optionalCityLabelHint": "اختیاري ښار / نښان",
+  "invalidLatitudeError": "عرض البلد باید د -90 او 90 ترمنځ وي",
+  "invalidLongitudeError": "طول البلد باید د -180 او 180 ترمنځ وي",
+  "lowCompassAccuracyCalibration": "د کمپاس دقت کم دی — د سمون لپاره تلیفون د ۸ په بڼه وګرځوئ",
+  "distanceLabel": "واټن"
 }

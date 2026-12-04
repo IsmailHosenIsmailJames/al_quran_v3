@@ -1961,4 +1961,35 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'システムアラーム音';
+
+  @override
+  String get customCoordinatesOrAddress => 'カスタム座標 / 住所';
+
+  @override
+  String get customCoordinatesOrAddressDesc => '住所を検索するか緯度・経度を入力してください';
+
+  @override
+  String get addressOrTownHint => '住所または都市名';
+
+  @override
+  String get latitudeRangeLabel => '緯度 (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => '経度 (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => '都市 / ラベル（任意）';
+
+  @override
+  String get invalidLatitudeError => '緯度は -90 から 90 の間で入力してください';
+
+  @override
+  String get invalidLongitudeError => '経度は -180 から 180 の間で入力してください';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'コンパスの精度が低下しています — 8の字に振って調整してください';
+
+  @override
+  String get distanceLabel => '距離';
 }

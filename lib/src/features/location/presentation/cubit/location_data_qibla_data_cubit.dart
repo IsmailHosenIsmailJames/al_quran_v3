@@ -1,23 +1,18 @@
 import "package:adhan_dart/adhan_dart.dart";
+import "package:al_quran_v3/src/features/location/data/utils/location_geocoding.dart";
 import "package:al_quran_v3/src/features/location/presentation/models/lat_lon.dart";
 import "package:al_quran_v3/src/features/location/presentation/models/location_data_qibla_data_state.dart";
 import "package:al_quran_v3/src/features/prayer_time/data/services/background_notification_scheduler.dart";
 import "package:al_quran_v3/src/features/prayer_time/data/services/prayer_widget_service.dart";
-import "package:al_quran_v3/src/features/qibla/data/repositories/qibla_repository_impl.dart";
-import "package:al_quran_v3/src/features/qibla/data/datasources/compass_datasource.dart";
-import "package:al_quran_v3/src/features/qibla/data/datasources/vibration_datasource.dart";
 import "package:al_quran_v3/src/core/services/foss_location_service.dart";
+import "package:al_quran_v3/src/features/qibla/domain/utils/qibla_math.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:hive_ce_flutter/hive_flutter.dart";
 import "package:injectable/injectable.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 double _calcQibla(double lat, double lon) {
-  final repo = QiblaRepositoryImpl(
-    CompassDatasourceImpl(),
-    VibrationDatasourceImpl(),
-  );
-  return repo.calculateQiblaAngle(lat, lon);
+  return QiblaMath.calculateQiblaAngle(lat, lon);
 }
 
 @injectable
@@ -51,31 +46,48 @@ class LocationQiblaPrayerDataCubit extends Cubit<LocationQiblaPrayerDataState> {
     emit(await getSavedState());
   }
 
-  Future<void> saveLocationData(LatLon latLon, {bool save = true}) async {
+  Future<void> saveLocationData(
+    LatLon latLon, {
+    bool save = true,
+    String? displayName,
+  }) async {
     SharedPreferences sharedPreferences = await SharedPreferences.getInstance();
     if (save) {
-      sharedPreferences.setString("user_location", latLon.toJsonString());
+      await sharedPreferences.setString("user_location", latLon.toJsonString());
+    }
+    if (displayName != null && displayName.trim().isNotEmpty) {
+      await primeLocationNameCache(
+        latLon: latLon,
+        displayName: displayName.trim(),
+      );
     }
     final double kaabaAngle = _calcQibla(latLon.latitude, latLon.longitude);
 
     emit(state.copyWith(latLon: latLon, kaabaAngle: kaabaAngle));
     await ReminderScheduler.scheduleNotification();
-    await PrayerWidgetService.updateWidgets(locationState: state);
+    await PrayerWidgetService.updateWidgets(
+      locationState: state,
+      locationNameOverride: displayName?.trim(),
+    );
   }
 
   Future<void> saveCalculationMethod(
     CalculationParameters calculationMethod, {
     bool save = true,
   }) async {
+    final activeMadhab = state.madhab ?? Madhab.shafi;
+    final methodCopy =
+        CalculationMethodParameters.fromEnum(calculationMethod.method)
+          ..madhab = activeMadhab;
     if (save) {
       SharedPreferences sharedPreferences =
           await SharedPreferences.getInstance();
       sharedPreferences.setString(
         "selected_calculation_method",
-        calculationMethod.method.name,
+        methodCopy.method.name,
       );
     }
-    emit(state.copyWith(calculationMethod: calculationMethod));
+    emit(state.copyWith(calculationMethod: methodCopy, madhab: activeMadhab));
     await ReminderScheduler.scheduleNotification();
     await PrayerWidgetService.updateWidgets(locationState: state);
   }
@@ -86,10 +98,11 @@ class LocationQiblaPrayerDataCubit extends Cubit<LocationQiblaPrayerDataState> {
           await SharedPreferences.getInstance();
       sharedPreferences.setString("selected_madhab", madhab.name);
     }
-    final calcMethod = state.calculationMethod;
-    if (calcMethod != null) {
-      calcMethod.madhab = madhab;
-    }
+    final methodEnum =
+        state.calculationMethod?.method ??
+        CalculationMethodEnum.muslimWorldLeague;
+    final calcMethod = CalculationMethodParameters.fromEnum(methodEnum)
+      ..madhab = madhab;
     emit(state.copyWith(madhab: madhab, calculationMethod: calcMethod));
     await ReminderScheduler.scheduleNotification();
     await PrayerWidgetService.updateWidgets(locationState: state);
@@ -118,14 +131,15 @@ class LocationQiblaPrayerDataCubit extends Cubit<LocationQiblaPrayerDataState> {
     } else {
       var latLong = LatLon.fromJsonString(jsonLocation);
       double kaabaAngle = _calcQibla(latLong.latitude, latLong.longitude);
-      String? calculationMethodJason = sharedPreferences.getString(
+      String? calculationMethodJson = sharedPreferences.getString(
         "selected_calculation_method",
       );
       CalculationParameters calculationMethod;
-      if (calculationMethodJason != null) {
+      if (calculationMethodJson != null) {
         calculationMethod = CalculationMethodParameters.fromEnum(
           CalculationMethodEnum.values.firstWhere(
-            (element) => element.name == calculationMethodJason,
+            (element) => element.name == calculationMethodJson,
+            orElse: () => CalculationMethodEnum.muslimWorldLeague,
           ),
         );
       } else {
@@ -134,10 +148,11 @@ class LocationQiblaPrayerDataCubit extends Cubit<LocationQiblaPrayerDataState> {
         );
       }
       String? madhab = sharedPreferences.getString("selected_madhab");
-      Madhab? madhabEnum;
+      Madhab madhabEnum;
       if (madhab != null) {
         madhabEnum = Madhab.values.firstWhere(
           (element) => element.name == madhab,
+          orElse: () => Madhab.shafi,
         );
       } else {
         await sharedPreferences.setString("selected_madhab", Madhab.shafi.name);

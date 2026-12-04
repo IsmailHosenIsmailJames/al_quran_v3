@@ -22,6 +22,9 @@ class MushafRepositoryImpl implements IMushafRepository {
   }) => remoteDataSource.downloadAndExtractMushaf(onProgress: onProgress);
 
   @override
+  void cancelDownload() => remoteDataSource.cancelDownload();
+
+  @override
   Future<void> deleteMushafData() => localDataSource.deleteMushafData();
 
   @override

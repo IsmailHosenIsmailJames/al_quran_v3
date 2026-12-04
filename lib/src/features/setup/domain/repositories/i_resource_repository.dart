@@ -9,4 +9,16 @@ abstract class IResourceRepository {
     required String segmentsUrl,
   });
   Future<bool> isResourceDownloaded(ResourceEntity resource);
+  Future<String> prepareSetupStagingJob({
+    required SetupConfig config,
+    required String segmentsUrl,
+  });
+  Stream<DownloadProgress> importStagedSetupResources({
+    required String jobFilePath,
+    Future<void> Function(double progress, String stepName, int stepIndex)?
+    onStageUpdate,
+  });
+  Future<String?> getPendingSetupJobPath();
+  Future<bool> hasCompletedStagedDownloads();
+  Future<void> clearSetupStaging();
 }

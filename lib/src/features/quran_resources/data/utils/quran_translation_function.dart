@@ -351,31 +351,121 @@ class QuranTranslationFunction {
         "Translation '${translationBook.name}' (path: ${translationBook.fullPath}) for language '${translationBook.language}' is already downloaded.",
         name: "downloadResources",
       );
-      if (isSetupProcess) {
-        await setTranslationSelection(translationBook);
-      } else {
-        List<ResourcesModel>? selectedTranslationBook =
-            await getTranslationSelections();
-        bool isSelected =
-            selectedTranslationBook?.any(
-              (element) =>
-                  element.fileName == translationBook.fileName &&
-                  element.language == translationBook.language,
-            ) ==
-            true;
-        if (isSelected) {
-          await init();
-        }
-      }
-      // its selected and downloaded
+      await _applyPostExistingTranslation(
+        translationBook: translationBook,
+        isSetupProcess: isSetupProcess,
+      );
       return true;
+    }
+
+    try {
+      final String base = ApisUrls.base;
+      updateProgress(0.0, "Downloading: ${translationBook.name}");
+      final dio.Response response = await dio.Dio().get(
+        base + translationBook.fullPath,
+        onReceiveProgress: (received, total) {
+          if (total != -1) {
+            final double progress = received / total;
+            updateProgress(
+              progress * 0.5,
+              "Downloading: ${translationBook.name}",
+            );
+          }
+        },
+      );
+
+      return await _saveTranslationPayload(
+        translationBook: translationBook,
+        compressedText: response.data as String,
+        isSetupProcess: isSetupProcess,
+        downloadSurahInfoOnline: true,
+        onProgress: onProgress,
+      );
+    } catch (e, s) {
+      log(
+        "Error downloading or processing Translation '${translationBook.name}' (path: ${translationBook.fullPath}): $e\n$s",
+        name: "downloadResources",
+      );
+      updateProgress(null, "Error downloading Translation");
+      return false;
+    }
+  }
+
+  static Future<bool> importResourcesFromText({
+    required ResourcesModel translationBook,
+    required String compressedText,
+    String? surahInfoCompressedText,
+    String? surahInfoLangCode,
+    bool isSetupProcess = false,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    if (await isAlreadyDownloaded(translationBook)) {
+      await _applyPostExistingTranslation(
+        translationBook: translationBook,
+        isSetupProcess: isSetupProcess,
+      );
+      if (surahInfoCompressedText != null &&
+          surahInfoLangCode != null &&
+          availableSurahInfoInLang.contains(surahInfoLangCode)) {
+        await importSurahInfoFromText(
+          Locale(surahInfoLangCode),
+          surahInfoCompressedText,
+        );
+      }
+      return true;
+    }
+
+    return _saveTranslationPayload(
+      translationBook: translationBook,
+      compressedText: compressedText,
+      surahInfoCompressedText: surahInfoCompressedText,
+      surahInfoLangCode: surahInfoLangCode,
+      isSetupProcess: isSetupProcess,
+      downloadSurahInfoOnline: false,
+      onProgress: onProgress,
+    );
+  }
+
+  static Future<void> _applyPostExistingTranslation({
+    required ResourcesModel translationBook,
+    required bool isSetupProcess,
+  }) async {
+    if (isSetupProcess) {
+      await setTranslationSelection(translationBook);
+    } else {
+      final List<ResourcesModel>? selectedTranslationBook =
+          await getTranslationSelections();
+      final bool isSelected =
+          selectedTranslationBook?.any(
+            (element) =>
+                element.fileName == translationBook.fileName &&
+                element.language == translationBook.language,
+          ) ==
+          true;
+      if (isSelected) {
+        await init();
+      }
+    }
+  }
+
+  static Future<bool> _saveTranslationPayload({
+    required ResourcesModel translationBook,
+    required String compressedText,
+    String? surahInfoCompressedText,
+    String? surahInfoLangCode,
+    required bool isSetupProcess,
+    required bool downloadSurahInfoOnline,
+    void Function(double? percentage, String processName)? onProgress,
+  }) async {
+    void updateProgress(double? percentage, String name) {
+      onProgress?.call(percentage, name);
     }
 
     final translationBoxName = getTranslationBoxName(
       translationBook: translationBook,
     );
     log(
-      "Starting download for Translation Box: $translationBoxName",
+      "Saving Translation Box: $translationBoxName",
       name: "downloadResources",
     );
 
@@ -401,26 +491,10 @@ class QuranTranslationFunction {
     }
 
     try {
-      String base = ApisUrls.base;
-      // Using fullPath from the model for the download URL
-      updateProgress(0.0, "Downloading: ${translationBook.name}");
-      dio.Response response = await dio.Dio().get(
-        base + translationBook.fullPath,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
-            double progress = received / total;
-            updateProgress(
-              progress * 0.5,
-              "Downloading: ${translationBook.name}", // Using model's display name
-            );
-          }
-        },
-      );
-
       updateProgress(0.5, "Processing: ${translationBook.name}");
-      Map data = await compute(
-        (message) => jsonDecode(decodeBZip2String(message as String)),
-        response.data,
+      final Map data = await compute(
+        (message) => jsonDecode(decodeBZip2String(message)),
+        compressedText,
       );
 
       updateProgress(0.7, "Saving Translation");
@@ -433,8 +507,24 @@ class QuranTranslationFunction {
       }
 
       final bookLangCode =
+          surahInfoLangCode ??
           languageToCodeMap[translationBook.language.toLowerCase()];
-      if (bookLangCode != null &&
+      if (surahInfoCompressedText != null &&
+          bookLangCode != null &&
+          availableSurahInfoInLang.contains(bookLangCode)) {
+        try {
+          await importSurahInfoFromText(
+            Locale(bookLangCode),
+            surahInfoCompressedText,
+          );
+        } catch (e) {
+          log(
+            "Error importing surah info for $bookLangCode: $e",
+            name: "downloadSurahInfo",
+          );
+        }
+      } else if (downloadSurahInfoOnline &&
+          bookLangCode != null &&
           availableSurahInfoInLang.contains(bookLangCode)) {
         updateProgress(
           null,
@@ -448,11 +538,6 @@ class QuranTranslationFunction {
             name: "downloadSurahInfo",
           );
         }
-      } else {
-        log(
-          "Skipping downloading Surah's Info (${translationBook.language})",
-          name: "downloadSurahInfo",
-        );
       }
 
       await init();
@@ -460,7 +545,7 @@ class QuranTranslationFunction {
       return true;
     } catch (e, s) {
       log(
-        "Error downloading or processing Translation '${translationBook.name}' (path: ${translationBook.fullPath}): $e\n$s",
+        "Error processing Translation '${translationBook.name}' (path: ${translationBook.fullPath}): $e\n$s",
         name: "downloadResources",
       );
       updateProgress(null, "Error downloading Translation");
@@ -468,6 +553,35 @@ class QuranTranslationFunction {
         await newTranslationBox.close();
       }
       await Hive.deleteBoxFromDisk(translationBoxName);
+      return false;
+    }
+  }
+
+  static Future<bool> importSurahInfoFromText(
+    Locale locale,
+    String compressedText,
+  ) async {
+    final surahInfoBoxName = "surah_info_${locale.languageCode}";
+    try {
+      if (await Hive.boxExists(surahInfoBoxName)) {
+        final box = await Hive.openLazyBox(surahInfoBoxName);
+        if (box.isNotEmpty) {
+          return true;
+        }
+        await box.close();
+      }
+      final box = await Hive.openLazyBox(surahInfoBoxName);
+      final Map data = await compute(
+        (message) => jsonDecode(decodeBZip2String(message)),
+        compressedText,
+      );
+      await box.putAll(data);
+      return true;
+    } catch (e) {
+      log(
+        "Error importing surah info for ${locale.languageCode}: $e",
+        name: "downloadSurahInfo",
+      );
       return false;
     }
   }
@@ -497,18 +611,7 @@ class QuranTranslationFunction {
         "${ApisUrls.base}quranic_universal_library/surah_info/${locale.languageCode}.txt",
       );
       if (response.statusCode == 200) {
-        log(surahInfoBoxName);
-        final box = await Hive.openLazyBox(surahInfoBoxName);
-        Map data = await compute(
-          (message) => jsonDecode(decodeBZip2String(message as String)),
-          response.data,
-        );
-        await box.putAll(data);
-        log(
-          "Surah info for ${locale.languageCode} downloaded successfully.",
-          name: "downloadSurahInfo",
-        );
-        return true;
+        return await importSurahInfoFromText(locale, response.data as String);
       } else {
         log(
           "Failed to download surah info for ${locale.languageCode}. Status: ${response.statusCode}",

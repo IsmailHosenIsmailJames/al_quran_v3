@@ -38,6 +38,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _scrollToCategory(int index) {
     if (index >= 0 && index < _categoryKeys.length) {
+      if (_selectedCategoryIndex != index) {
+        setState(() => _selectedCategoryIndex = index);
+      }
       final keyContext = _categoryKeys[index].currentContext;
       if (keyContext != null) {
         Scrollable.ensureVisible(
@@ -374,26 +377,30 @@ class _SettingsPageState extends State<SettingsPage> {
                 separatorBuilder: (context, index) => const Gap(8),
                 itemBuilder: (context, index) {
                   final item = categories[index];
+                  final isSelected = index == _selectedCategoryIndex;
                   return ActionChip(
                     avatar: Icon(
                       item.icon,
                       size: 15,
-                      color: themeState.primary,
+                      color: isSelected ? Colors.white : themeState.primary,
                     ),
                     label: Text(
                       item.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
+                        color: isSelected ? Colors.white : null,
                       ),
                     ),
-                    backgroundColor: isDark
-                        ? const Color(0xFF1E1E1E)
-                        : Colors.white,
+                    backgroundColor: isSelected
+                        ? themeState.primary
+                        : (isDark ? const Color(0xFF1E1E1E) : Colors.white),
                     side: BorderSide(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.grey.shade300,
+                      color: isSelected
+                          ? Colors.transparent
+                          : (isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.grey.shade300),
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -441,31 +448,43 @@ class _SettingsPageState extends State<SettingsPage> {
 
                     const Gap(16),
 
-                    // 1. Quran Script & Style
+                    // 1. Quran Script & Style (renders its own section cards)
                     KeyedSubtree(
                       key: _categoryKeys[1],
-                      child: _buildMainSection(
-                        icon: FluentIcons.book_letter_24_regular,
-                        title: appLocalizations.quranStyle,
-                        themePrimary: themeState.primary,
-                        isDark: isDark,
-                        child: const QuranScriptSettings(
-                          showAudioSpeedController: false,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSectionHeadingRow(
+                            icon: FluentIcons.book_letter_24_regular,
+                            title: appLocalizations.quranStyle,
+                            themePrimary: themeState.primary,
+                            isDark: isDark,
+                          ),
+                          const Gap(10),
+                          const QuranScriptSettings(
+                            showAudioSpeedController: false,
+                          ),
+                        ],
                       ),
                     ),
 
-                    const Gap(16),
+                    const Gap(20),
 
-                    // 2. Audio Settings
+                    // 2. Audio Settings (renders its own section cards)
                     KeyedSubtree(
                       key: _categoryKeys[2],
-                      child: _buildMainSection(
-                        icon: FluentIcons.headphones_24_regular,
-                        title: appLocalizations.audioSettings,
-                        themePrimary: themeState.primary,
-                        isDark: isDark,
-                        child: const AudioSettings(scrollable: false),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSectionHeadingRow(
+                            icon: FluentIcons.headphones_24_regular,
+                            title: appLocalizations.audioSettings,
+                            themePrimary: themeState.primary,
+                            isDark: isDark,
+                          ),
+                          const Gap(10),
+                          const AudioSettings(scrollable: false),
+                        ],
                       ),
                     ),
 
@@ -900,6 +919,36 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Widget _buildSectionHeadingRow({
+    required IconData icon,
+    required String title,
+    required Color themePrimary,
+    required bool isDark,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: themePrimary.withValues(alpha: isDark ? 0.2 : 0.1),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 17, color: themePrimary),
+          ),
+          const Gap(10),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMainSection({
     required IconData icon,
     required String title,
@@ -924,12 +973,12 @@ class _SettingsPageState extends State<SettingsPage> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
                   color: themePrimary.withValues(alpha: isDark ? 0.2 : 0.1),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                child: Icon(icon, size: 16, color: themePrimary),
+                child: Icon(icon, size: 17, color: themePrimary),
               ),
               const Gap(10),
               Expanded(

@@ -2008,4 +2008,38 @@ class AppLocalizationsPa extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'ਸਿਸਟਮ ਅਲਾਰਮ ਟੋਨ';
+
+  @override
+  String get customCoordinatesOrAddress => 'ਕਸਟਮ ਕੋਆਰਡੀਨੇਟ / ਪਤਾ';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'ਪਤਾ ਖੋਜੋ ਜਾਂ ਅਕਸ਼ਾਂਸ਼ ਅਤੇ ਦੇਸ਼ਾਂਤਰ ਦਰਜ ਕਰੋ';
+
+  @override
+  String get addressOrTownHint => 'ਪਤਾ ਜਾਂ ਸ਼ਹਿਰ ਦਾ ਨਾਮ';
+
+  @override
+  String get latitudeRangeLabel => 'ਅਕਸ਼ਾਂਸ਼ (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'ਦੇਸ਼ਾਂਤਰ (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'ਵਿਕਲਪਿਕ ਸ਼ਹਿਰ / ਲੇਬਲ';
+
+  @override
+  String get invalidLatitudeError =>
+      'ਅਕਸ਼ਾਂਸ਼ -90 ਤੋਂ 90 ਦੇ ਵਿਚਕਾਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ';
+
+  @override
+  String get invalidLongitudeError =>
+      'ਦੇਸ਼ਾਂਤਰ -180 ਤੋਂ 180 ਦੇ ਵਿਚਕਾਰ ਹੋਣਾ ਚਾਹੀਦਾ ਹੈ';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'ਕੰਪਾਸ ਦੀ ਸ਼ੁੱਧਤਾ ਘੱਟ ਹੈ — ਕੈਲੀਬ੍ਰੇਟ ਕਰਨ ਲਈ ਫ਼ੋਨ ਨੂੰ 8 ਦੇ ਆਕਾਰ ਵਿੱਚ ਘੁਮਾਓ';
+
+  @override
+  String get distanceLabel => 'ਦੂਰੀ';
 }

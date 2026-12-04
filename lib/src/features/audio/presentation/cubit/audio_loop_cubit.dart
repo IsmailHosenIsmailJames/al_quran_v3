@@ -1,3 +1,4 @@
+import "package:al_quran_v3/src/core/audio/quran_audio_handler.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
@@ -40,9 +41,15 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
     if (!isClosed) {
       emit(state.copyWith(loopMode: mode));
     }
+    QuranAudioHandler.instance?.refreshNotificationState();
   }
 
   Future<void> toggleQuickLoopMode() async {
+    if (state.isRangeActive) {
+      await clearRange();
+      await setLoopMode(LoopMode.one);
+      return;
+    }
     LoopMode nextMode;
     switch (state.loopMode) {
       case LoopMode.off:
@@ -98,6 +105,7 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
         ),
       );
     }
+    QuranAudioHandler.instance?.refreshNotificationState();
   }
 
   void updateCurrentAyahRepeat(int repeatNumber) {
@@ -109,11 +117,9 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
   }
 
   Future<void> clearRange() async {
-    try {
-      if (AudioPlayerManager.hasActivePlayer) {
-        await AudioPlayerManager.audioPlayer.setLoopMode(LoopMode.off);
-      }
-    } catch (_) {}
+    final hadPerAyahRepeat = state.isRangeActive && state.repeatEachAyah > 1;
+    AudioPlayerManager.cancelPauseBetweenTimer();
+
     if (!isClosed) {
       emit(
         state.copyWith(
@@ -126,6 +132,12 @@ class AudioLoopCubit extends Cubit<AudioLoopState> {
         ),
       );
     }
+
+    try {
+      await AudioPlayerManager.clearActiveRangeEffects(
+        hadPerAyahRepeat: hadPerAyahRepeat,
+      );
+    } catch (_) {}
   }
 
   /// Clears active range state only if one is currently active (e.g., when

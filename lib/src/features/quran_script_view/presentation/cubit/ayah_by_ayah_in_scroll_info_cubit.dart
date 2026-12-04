@@ -6,6 +6,8 @@ import "package:injectable/injectable.dart";
 
 @lazySingleton
 class AyahByAyahInScrollInfoCubit extends Cubit<AyahByAyahInScrollInfoState> {
+  static const String preferMushafViewKey = "preferMushafView";
+
   AyahByAyahInScrollInfoCubit()
     : super(
         AyahByAyahInScrollInfoState(
@@ -14,6 +16,18 @@ class AyahByAyahInScrollInfoCubit extends Cubit<AyahByAyahInScrollInfoState> {
           ).get("isAyahByAyah", defaultValue: true),
         ),
       );
+
+  bool get preferMushafView {
+    if (!Hive.isBoxOpen("user")) return false;
+    return Hive.box("user").get(preferMushafViewKey, defaultValue: false) ==
+        true;
+  }
+
+  void setPreferMushafView(bool value) {
+    if (Hive.isBoxOpen("user")) {
+      Hive.box("user").put(preferMushafViewKey, value);
+    }
+  }
 
   void toggleView() {
     setData(isAyahByAyah: !state.isAyahByAyah);

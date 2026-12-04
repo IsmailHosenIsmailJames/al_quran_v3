@@ -3745,6 +3745,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'System Alarm Tone'**
   String get systemAlarmTone;
+
+  /// No description provided for @customCoordinatesOrAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Coordinates / Address'**
+  String get customCoordinatesOrAddress;
+
+  /// No description provided for @customCoordinatesOrAddressDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Search an address or enter latitude & longitude'**
+  String get customCoordinatesOrAddressDesc;
+
+  /// No description provided for @addressOrTownHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Address or town name'**
+  String get addressOrTownHint;
+
+  /// No description provided for @latitudeRangeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Lat (-90..90)'**
+  String get latitudeRangeLabel;
+
+  /// No description provided for @longitudeRangeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Lon (-180..180)'**
+  String get longitudeRangeLabel;
+
+  /// No description provided for @optionalCityLabelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional city / label'**
+  String get optionalCityLabelHint;
+
+  /// No description provided for @invalidLatitudeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Latitude must be between -90 and 90'**
+  String get invalidLatitudeError;
+
+  /// No description provided for @invalidLongitudeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Longitude must be between -180 and 180'**
+  String get invalidLongitudeError;
+
+  /// No description provided for @lowCompassAccuracyCalibration.
+  ///
+  /// In en, this message translates to:
+  /// **'Low compass accuracy — wave phone in a figure-8 to calibrate'**
+  String get lowCompassAccuracyCalibration;
+
+  /// No description provided for @distanceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Distance'**
+  String get distanceLabel;
 }
 
 class _AppLocalizationsDelegate

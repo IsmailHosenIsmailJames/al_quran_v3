@@ -202,6 +202,7 @@ class CompassPainter extends CustomPainter {
   bool shouldRepaint(covariant CompassPainter oldDelegate) {
     return oldDelegate.kaabaAngle != kaabaAngle ||
         oldDelegate.isAligned != isAligned ||
-        oldDelegate.themeState != themeState;
+        oldDelegate.themeState != themeState ||
+        Theme.brightnessOf(oldDelegate.context) != Theme.brightnessOf(context);
   }
 }

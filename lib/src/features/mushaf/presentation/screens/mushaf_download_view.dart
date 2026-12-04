@@ -5,6 +5,7 @@ import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_feature_card.dart";
 import "package:cached_network_image/cached_network_image.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
+import "package:flutter/foundation.dart";
 import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
@@ -15,7 +16,7 @@ class MushafDownloadView extends StatelessWidget {
   const MushafDownloadView({super.key});
 
   static const String _previewImageUrl =
-      "https://github.com/IsmailHosenIsmailJames/al_quran_mushaf/releases/download/v1.0.0/WhatsApp.Image.2026-02-20.at.16.11.16.jpeg";
+      "https://pub-c7e31c0be2124376a054e24302b00a4b.r2.dev/mushaf/preview.jpeg";
 
   @override
   Widget build(BuildContext context) {
@@ -277,7 +278,11 @@ class MushafDownloadView extends StatelessWidget {
             ),
             const Gap(10),
             Text(
-              l10n.keepAppOpenDuringDownload,
+              (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  ? "You can leave this page or minimize the app — downloading continues in the background."
+                  : ((!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                        ? "You can navigate within the app while downloading continues."
+                        : l10n.keepAppOpenDuringDownload),
               style: TextStyle(
                 fontSize: 11.5,
                 fontStyle: FontStyle.italic,
@@ -285,6 +290,25 @@ class MushafDownloadView extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
             ),
+            if (!isExtracting) ...[
+              const Gap(12),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFDC2626),
+                  side: BorderSide(
+                    color: const Color(0xFFDC2626).withValues(alpha: 0.45),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () {
+                  context.read<MushafCubit>().cancelDownload();
+                },
+                icon: const Icon(Icons.cancel_outlined, size: 18),
+                label: Text(l10n.cancel),
+              ),
+            ],
           ],
         ),
       );
@@ -394,7 +418,7 @@ class MushafDownloadView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  "~55 MB",
+                  "~49 MB",
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,

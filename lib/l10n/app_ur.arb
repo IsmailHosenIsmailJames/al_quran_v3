@@ -859,5 +859,15 @@
   "exactAlarmPermission": "درست الارم",
   "exactAlarmPermissionDesc": "نماز کے اوقات میں عین وقت پر اطلاعات جاری کرتا ہے",
   "appDefaultTone": "ایپ کی پہلے سے طے شدہ آواز",
-  "systemAlarmTone": "سسٹم الارم کی آواز"
+  "systemAlarmTone": "سسٹم الارم کی آواز",
+  "customCoordinatesOrAddress": "حسبِ منشا نقاط / پتہ",
+  "customCoordinatesOrAddressDesc": "پتہ تلاش کریں یا عرض بلد اور طول بلد درج کریں",
+  "addressOrTownHint": "پتہ یا شہر کا نام",
+  "latitudeRangeLabel": "عرض بلد (-90..90)",
+  "longitudeRangeLabel": "طول بلد (-180..180)",
+  "optionalCityLabelHint": "اختیاری شہر / نام",
+  "invalidLatitudeError": "عرض بلد -90 اور 90 کے درمیان ہونا چاہیے",
+  "invalidLongitudeError": "طول بلد -180 اور 180 کے درمیان ہونا چاہیے",
+  "lowCompassAccuracyCalibration": "کمپاس کی درستگی کم ہے — کیلیبریٹ کرنے کے لیے فون کو 8 کی شکل میں گھمائیں",
+  "distanceLabel": "فاصلہ"
 }

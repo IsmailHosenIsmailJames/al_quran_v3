@@ -597,5 +597,15 @@
   "exactAlarmPermission": "Dəqiq siqnallar",
   "exactAlarmPermissionDesc": "Namaz vaxtlarında dəqiq bildirişləri işə salır",
   "appDefaultTone": "Tətbiqin standart səsi",
-  "systemAlarmTone": "Sistem siqnal səsi"
+  "systemAlarmTone": "Sistem siqnal səsi",
+  "customCoordinatesOrAddress": "Xüsusi Koordinatlar / Ünvan",
+  "customCoordinatesOrAddressDesc": "Ünvan axtarın və ya enlik və uzunluq daxil edin",
+  "addressOrTownHint": "Ünvan və ya şəhər adı",
+  "latitudeRangeLabel": "Enlik (-90..90)",
+  "longitudeRangeLabel": "Uzunluq (-180..180)",
+  "optionalCityLabelHint": "İstəyə bağlı şəhər / etiket",
+  "invalidLatitudeError": "Enlik -90 ilə 90 arasında olmalıdır",
+  "invalidLongitudeError": "Uzunluq -180 ilə 180 arasında olmalıdır",
+  "lowCompassAccuracyCalibration": "Kompas dəqiqliyi aşağıdır — kalibrləmək üçün telefonu 8 şəklində hərəkət etdirin",
+  "distanceLabel": "Məsafə"
 }

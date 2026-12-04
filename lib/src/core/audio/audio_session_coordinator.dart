@@ -1,16 +1,16 @@
 import "dart:async";
 import "dart:developer";
 
+import "package:audio_service/audio_service.dart";
 import "package:flutter/foundation.dart";
 import "package:injectable/injectable.dart";
 import "package:just_audio/just_audio.dart";
-import "package:just_audio_background/just_audio_background.dart";
 
 /// Coordinates exclusive native audio player ownership across the app.
 ///
-/// `just_audio_background` permits only a single active native player instance
-/// at a time on Android, iOS, and macOS. Calling [acquire] before loading any
-/// [AudioPlayer] guarantees the previous owner stops and disposes cleanly first.
+/// The background `audio_service` session permits only a single active Quran
+/// playback owner at a time on Android, iOS, and macOS. Calling [acquire]
+/// before loading any [AudioPlayer] guarantees the previous owner stops cleanly.
 @lazySingleton
 class AudioSessionCoordinator {
   String? _activeOwnerId;

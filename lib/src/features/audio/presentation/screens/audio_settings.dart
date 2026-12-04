@@ -1,6 +1,8 @@
 import "dart:io";
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
+import "package:al_quran_v3/src/core/audio/background_audio_helper.dart";
+import "package:al_quran_v3/src/core/audio/quran_audio_handler.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/theme/values/values.dart";
@@ -28,10 +30,46 @@ class AudioSettings extends StatefulWidget {
   State<AudioSettings> createState() => _AudioSettingsState();
 }
 
-class _AudioSettingsState extends State<AudioSettings> {
+class _AudioSettingsState extends State<AudioSettings>
+    with WidgetsBindingObserver {
   Future<Map<String, List<Map<String, dynamic>>>>? _cacheFuture;
   Future<int>? _cacheSizeFuture;
   bool _cacheInitialized = false;
+  NotificationQuickControlMode _quickControlMode =
+      BackgroundAudioHelper.getQuickControlMode();
+  DevicePowerInfo? _devicePowerInfo;
+  bool _notifGranted = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadBackgroundStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadBackgroundStatus();
+    }
+  }
+
+  Future<void> _loadBackgroundStatus() async {
+    final powerInfo = await BackgroundAudioHelper.getDevicePowerInfo();
+    final notif = await BackgroundAudioHelper.hasNotificationPermission();
+    if (!mounted) return;
+    setState(() {
+      _devicePowerInfo = powerInfo;
+      _notifGranted = notif;
+      _quickControlMode = BackgroundAudioHelper.getQuickControlMode();
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -51,11 +89,17 @@ class _AudioSettingsState extends State<AudioSettings> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final content = _buildMainUI(context, l10n);
 
     if (widget.needAppBar) {
       return Scaffold(
+        backgroundColor: isDark
+            ? const Color(0xFF121212)
+            : const Color(0xFFF8F9FA),
         appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
           title: Text(
             l10n.audioSettings,
             style: const TextStyle(fontWeight: FontWeight.bold),
@@ -107,7 +151,7 @@ class _AudioSettingsState extends State<AudioSettings> {
   }
 
   Widget _buildMainUI(BuildContext context, AppLocalizations l10n) {
-    final themeState = context.read<ThemeCubit>().state;
+    final themeState = context.watch<ThemeCubit>().state;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -126,39 +170,74 @@ class _AudioSettingsState extends State<AudioSettings> {
       icon: FluentIcons.cellular_data_1_20_regular,
       child: BlocBuilder<QuranViewCubit, QuranViewState>(
         builder: (context, quranViewState) {
-          return SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              l10n.useAudioStream,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                l10n.useAudioStreamDesc,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+          return Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.useAudioStream,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                    const Gap(4),
+                    Text(
+                      l10n.useAudioStreamDesc,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.grey.shade400
+                            : Colors.grey.shade600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            value: quranViewState.useAudioStream,
-            activeTrackColor: themeState.primary,
-            onChanged: (value) {
-              context.read<QuranViewCubit>().setViewOptions(
-                useAudioStream: value,
-              );
-              if (value) {
-                Fluttertoast.showToast(msg: l10n.useAudioStreamDesc);
-              } else {
-                Fluttertoast.showToast(msg: l10n.notUseAudioStreamDesc);
-              }
-              AudioPlayerManager.stopPlayback(hideUi: true);
-            },
+              const Gap(12),
+              Switch.adaptive(
+                value: quranViewState.useAudioStream,
+                activeThumbColor: Colors.white,
+                activeTrackColor: themeState.primary,
+                onChanged: (value) {
+                  context.read<QuranViewCubit>().setViewOptions(
+                    useAudioStream: value,
+                  );
+                  if (value) {
+                    Fluttertoast.showToast(msg: l10n.useAudioStreamDesc);
+                  } else {
+                    Fluttertoast.showToast(msg: l10n.notUseAudioStreamDesc);
+                  }
+                  AudioPlayerManager.stopPlayback(hideUi: true);
+                },
+              ),
+            ],
           );
         },
       ),
     );
+
+    final notificationControlsCard = QuranAudioHandler.isSupportedPlatform
+        ? _buildSectionCard(
+            context,
+            isDark: isDark,
+            title: "Notification Panel Controls",
+            icon: FluentIcons.control_button_24_regular,
+            child: _buildNotificationControlsSection(themeState, isDark),
+          )
+        : null;
+
+    final backgroundReliabilityCard = BackgroundAudioHelper.isAndroid
+        ? _buildSectionCard(
+            context,
+            isDark: isDark,
+            title: "Background & Vivo Playback Fix",
+            icon: FluentIcons.battery_charge_24_regular,
+            child: _buildBackgroundReliabilitySection(themeState, isDark),
+          )
+        : null;
 
     final cacheCard = _buildSectionCard(
       context,
@@ -178,7 +257,21 @@ class _AudioSettingsState extends State<AudioSettings> {
             children: [
               Expanded(
                 flex: 5,
-                child: Column(children: [speedCard, const Gap(16), streamCard]),
+                child: Column(
+                  children: [
+                    speedCard,
+                    const Gap(16),
+                    streamCard,
+                    if (notificationControlsCard != null) ...[
+                      const Gap(16),
+                      notificationControlsCard,
+                    ],
+                    if (backgroundReliabilityCard != null) ...[
+                      const Gap(16),
+                      backgroundReliabilityCard,
+                    ],
+                  ],
+                ),
               ),
               const Gap(16),
               Expanded(flex: 6, child: cacheCard),
@@ -192,11 +285,227 @@ class _AudioSettingsState extends State<AudioSettings> {
             speedCard,
             const Gap(16),
             streamCard,
+            if (notificationControlsCard != null) ...[
+              const Gap(16),
+              notificationControlsCard,
+            ],
+            if (backgroundReliabilityCard != null) ...[
+              const Gap(16),
+              backgroundReliabilityCard,
+            ],
             const Gap(16),
             cacheCard,
           ],
         );
       },
+    );
+  }
+
+  Widget _buildNotificationControlsSection(
+    ThemeState themeState,
+    bool isDark,
+  ) {
+    final options =
+        <({NotificationQuickControlMode mode, String label, IconData icon})>[
+      (
+        mode: NotificationQuickControlMode.seek5s,
+        label: "Rewind / Forward 5s",
+        icon: Icons.replay_5,
+      ),
+      (
+        mode: NotificationQuickControlMode.loopToggle,
+        label: "Loop Toggle",
+        icon: FluentIcons.arrow_repeat_all_24_regular,
+      ),
+      (
+        mode: NotificationQuickControlMode.speedCycle,
+        label: "Speed Cycle",
+        icon: FluentIcons.top_speed_24_regular,
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "Previous, Play/Pause, Next, and Stop are shown in the media notification. Choose the extra quick control:",
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+          ),
+        ),
+        const Gap(10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: options.map((opt) {
+            final selected = _quickControlMode == opt.mode;
+            return ChoiceChip(
+              avatar: Icon(
+                opt.icon,
+                size: 16,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade300 : Colors.grey.shade700),
+              ),
+              label: Text(opt.label),
+              selected: selected,
+              showCheckmark: false,
+              selectedColor: themeState.primary,
+              backgroundColor: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.grey.shade100,
+              labelStyle: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? Colors.grey.shade200 : Colors.grey.shade800),
+              ),
+              onSelected: (isSel) async {
+                if (!isSel) return;
+                setState(() => _quickControlMode = opt.mode);
+                await BackgroundAudioHelper.setQuickControlMode(opt.mode);
+                QuranAudioHandler.instance?.refreshNotificationState();
+              },
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBackgroundReliabilitySection(
+    ThemeState themeState,
+    bool isDark,
+  ) {
+    final powerInfo = _devicePowerInfo;
+    final bool batteryOk = powerInfo?.ignoringBatteryOptimizations ?? true;
+    final bool isVivo = powerInfo?.isVivoFamily ?? false;
+    final String brandLabel = powerInfo?.displayBrand ?? "Android";
+
+    final String guidance = isVivo
+        ? "On $brandLabel (FuntouchOS / OriginOS), set Battery to \"High background power usage\" / \"Unrestricted\" and allow Autostart in iManager so notification controls stay responsive when paused or screen is locked."
+        : (powerInfo?.isStrictOem ?? false)
+        ? "On $brandLabel devices, allow Unrestricted battery and Autostart so background playback and notification controls are never suspended."
+        : "Allow notifications and Unrestricted battery if your phone pauses or removes audio controls in the background.";
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildStatusRow(
+          label: "Notification Permission",
+          ok: _notifGranted,
+          okText: "Allowed",
+          actionText: "Allow",
+          themeState: themeState,
+          isDark: isDark,
+          onTap: () async {
+            await BackgroundAudioHelper.ensureNotificationPermission();
+            await _loadBackgroundStatus();
+          },
+        ),
+        const Gap(8),
+        _buildStatusRow(
+          label: "Unrestricted Battery",
+          ok: batteryOk,
+          okText: "Unrestricted",
+          actionText: "Allow",
+          themeState: themeState,
+          isDark: isDark,
+          onTap: () async {
+            await BackgroundAudioHelper.requestIgnoreBatteryOptimizations();
+            await _loadBackgroundStatus();
+          },
+        ),
+        const Gap(10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: (isVivo ? Colors.amber : themeState.primary).withValues(
+              alpha: isDark ? 0.14 : 0.08,
+            ),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            guidance,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+            ),
+          ),
+        ),
+        const Gap(10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              final target =
+                  await BackgroundAudioHelper.openOemBackgroundSettings();
+              if (target == "failed" && mounted) {
+                Fluttertoast.showToast(
+                  msg: "Open Settings > Apps > Al-Quran > Battery to allow background usage.",
+                );
+              }
+            },
+            icon: const Icon(FluentIcons.settings_20_regular, size: 17),
+            label: Text(
+              isVivo
+                  ? "Open Vivo Background / Autostart Settings"
+                  : "Open App Battery & Background Settings",
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatusRow({
+    required String label,
+    required bool ok,
+    required String okText,
+    required String actionText,
+    required ThemeState themeState,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return Row(
+      children: [
+        Icon(
+          ok
+              ? FluentIcons.checkmark_circle_20_filled
+              : FluentIcons.warning_20_filled,
+          size: 18,
+          color: ok ? Colors.green : Colors.orange,
+        ),
+        const Gap(8),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+          ),
+        ),
+        if (ok)
+          Text(
+            okText,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.green.shade700,
+            ),
+          )
+        else
+          TextButton(
+            onPressed: onTap,
+            style: TextButton.styleFrom(
+              foregroundColor: themeState.primary,
+              visualDensity: VisualDensity.compact,
+            ),
+            child: Text(actionText),
+          ),
+      ],
     );
   }
 
@@ -208,16 +517,16 @@ class _AudioSettingsState extends State<AudioSettings> {
     required Widget child,
   }) {
     final theme = Theme.of(context);
-    final themeState = context.read<ThemeCubit>().state;
+    final themeState = context.watch<ThemeCubit>().state;
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(roundedRadius),
-        color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
         border: Border.all(
           color: isDark
               ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.06),
+              : Colors.grey.shade200,
         ),
         boxShadow: isDark
             ? null
@@ -235,8 +544,17 @@ class _AudioSettingsState extends State<AudioSettings> {
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: themeState.primary),
-              const Gap(8),
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: themeState.primary.withValues(
+                    alpha: isDark ? 0.2 : 0.1,
+                  ),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 17, color: themeState.primary),
+              ),
+              const Gap(10),
               Expanded(
                 child: Text(
                   title,
@@ -248,7 +566,12 @@ class _AudioSettingsState extends State<AudioSettings> {
             ],
           ),
           const Gap(12),
-          const Divider(height: 1),
+          Divider(
+            height: 1,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.grey.shade200,
+          ),
           const Gap(12),
           Material(color: Colors.transparent, child: child),
         ],
@@ -331,7 +654,7 @@ class _AudioSettingsState extends State<AudioSettings> {
                       ],
                     ),
                   ),
-                  FilledButton(
+                  FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFFDC2626),
                       foregroundColor: Colors.white,
@@ -342,13 +665,14 @@ class _AudioSettingsState extends State<AudioSettings> {
                       ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                     ),
                     onPressed: keys.isEmpty
                         ? null
                         : () => _confirmClearAllCache(context, data, l10n),
-                    child: Text(
+                    icon: const Icon(FluentIcons.delete_16_regular, size: 15),
+                    label: Text(
                       l10n.clean,
                       style: const TextStyle(
                         fontSize: 12,
@@ -361,62 +685,74 @@ class _AudioSettingsState extends State<AudioSettings> {
             ),
 
             if (keys.isNotEmpty) ...[
-              const Gap(14),
-              ...keys.map((timeKey) {
-                final fileList = data[timeKey] ?? [];
-                var categorySize = 0;
-                for (final f in fileList) {
-                  categorySize += (f["size"] ?? 0) as int;
-                }
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          timeKey,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        formatBytes(categorySize, 2),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark
-                              ? Colors.grey.shade400
-                              : Colors.grey.shade600,
-                        ),
-                      ),
-                      const Gap(12),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 18,
-                        tooltip: l10n.clean,
-                        onPressed: () async {
-                          await AudioPlayerManager.stopPlayback(hideUi: true);
-                          for (final element in fileList) {
-                            final path = element["path"] as String;
-                            await _deleteCacheEntryWithSidecars(path);
-                          }
-                          if (mounted) {
-                            setState(() {
-                              _reloadCacheFutures();
-                            });
-                          }
-                        },
-                        icon: const Icon(
-                          FluentIcons.delete_16_regular,
-                          color: Color(0xFFDC2626),
-                        ),
-                      ),
-                    ],
+              const Gap(10),
+              for (int i = 0; i < keys.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.grey.shade200,
                   ),
-                );
-              }),
+                Builder(
+                  builder: (context) {
+                    final timeKey = keys[i];
+                    final fileList = data[timeKey] ?? [];
+                    var categorySize = 0;
+                    for (final f in fileList) {
+                      categorySize += (f["size"] ?? 0) as int;
+                    }
+
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              timeKey,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            formatBytes(categorySize, 2),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark
+                                  ? Colors.grey.shade400
+                                  : Colors.grey.shade600,
+                            ),
+                          ),
+                          const Gap(12),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 18,
+                            tooltip: l10n.clean,
+                            onPressed: () async {
+                              await AudioPlayerManager.stopPlayback(hideUi: true);
+                              for (final element in fileList) {
+                                final path = element["path"] as String;
+                                await _deleteCacheEntryWithSidecars(path);
+                              }
+                              if (mounted) {
+                                setState(() {
+                                  _reloadCacheFutures();
+                                });
+                              }
+                            },
+                            icon: const Icon(
+                              FluentIcons.delete_16_regular,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
             ] else
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -499,10 +835,17 @@ class PlayBackSpeedWidget extends StatelessWidget {
 
   static const List<double> _speedPresets = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
+  String _formatPresetSpeed(double speed) {
+    final int decimals = speed % 1 == 0
+        ? 0
+        : (speed * 10 % 1 == 0 ? 1 : 2);
+    return "${speed.toStringAsFixed(decimals)}x";
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final themeState = context.read<ThemeCubit>().state;
+    final themeState = context.watch<ThemeCubit>().state;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -513,12 +856,41 @@ class PlayBackSpeedWidget extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              l10n.playbackSpeedDesc,
-              style: TextStyle(
-                color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-                fontSize: 12,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.playbackSpeedDesc,
+                    style: TextStyle(
+                      color: isDark
+                          ? Colors.grey.shade400
+                          : Colors.grey.shade600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const Gap(8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: themeState.primary.withValues(
+                      alpha: isDark ? 0.2 : 0.1,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    "${currentSpeed.toStringAsFixed(2)}x",
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: themeState.primary,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const Gap(12),
 
@@ -529,9 +901,7 @@ class PlayBackSpeedWidget extends StatelessWidget {
               children: _speedPresets.map((speed) {
                 final isSelected = (currentSpeed - speed).abs() < 0.04;
                 return ChoiceChip(
-                  label: Text(
-                    "${speed.toStringAsFixed(speed == speed.roundToDouble() ? 0 : 2)}x",
-                  ),
+                  label: Text(_formatPresetSpeed(speed)),
                   selected: isSelected,
                   selectedColor: themeState.primary,
                   checkmarkColor: Colors.white,
@@ -575,9 +945,7 @@ class PlayBackSpeedWidget extends StatelessWidget {
             // Fine-tuning Slider
             Row(
               children: [
-                IconButton(
-                  icon: const Icon(Icons.remove_circle_outline, size: 20),
-                  visualDensity: VisualDensity.compact,
+                IconButton.filledTonal(
                   onPressed: currentSpeed > 0.5
                       ? () async {
                           final value = double.parse(
@@ -591,17 +959,43 @@ class PlayBackSpeedWidget extends StatelessWidget {
                           await AudioPlayerManager.setSpeed(value);
                         }
                       : null,
+                  style: IconButton.styleFrom(
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.grey.shade100,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(FluentIcons.subtract_16_regular, size: 16),
                 ),
-                Text(
-                  "${currentSpeed.toStringAsFixed(2)}x",
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderThemeData(
+                      activeTrackColor: themeState.primary,
+                      thumbColor: themeState.primary,
+                      inactiveTrackColor: themeState.primary.withValues(
+                        alpha: isDark ? 0.2 : 0.15,
+                      ),
+                      trackHeight: 3,
+                    ),
+                    child: Slider(
+                      value: currentSpeed.clamp(0.5, 2.0),
+                      min: 0.5,
+                      max: 2.0,
+                      divisions: 30,
+                      onChanged: (value) {
+                        final parsed = double.parse(value.toStringAsFixed(2));
+                        context.read<QuranViewCubit>().setViewOptions(
+                          playbackSpeed: parsed,
+                        );
+                      },
+                      onChangeEnd: (value) async {
+                        final parsed = double.parse(value.toStringAsFixed(2));
+                        await AudioPlayerManager.setSpeed(parsed);
+                      },
+                    ),
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.add_circle_outline, size: 20),
-                  visualDensity: VisualDensity.compact,
+                IconButton.filledTonal(
                   onPressed: currentSpeed < 2.0
                       ? () async {
                           final value = double.parse(
@@ -615,25 +1009,13 @@ class PlayBackSpeedWidget extends StatelessWidget {
                           await AudioPlayerManager.setSpeed(value);
                         }
                       : null,
-                ),
-                Expanded(
-                  child: Slider(
-                    value: currentSpeed.clamp(0.5, 2.0),
-                    min: 0.5,
-                    max: 2.0,
-                    divisions: 30,
-                    activeColor: themeState.primary,
-                    onChanged: (value) {
-                      final parsed = double.parse(value.toStringAsFixed(2));
-                      context.read<QuranViewCubit>().setViewOptions(
-                        playbackSpeed: parsed,
-                      );
-                    },
-                    onChangeEnd: (value) async {
-                      final parsed = double.parse(value.toStringAsFixed(2));
-                      await AudioPlayerManager.setSpeed(parsed);
-                    },
+                  style: IconButton.styleFrom(
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.grey.shade100,
+                    visualDensity: VisualDensity.compact,
                   ),
+                  icon: const Icon(FluentIcons.add_16_regular, size: 16),
                 ),
               ],
             ),

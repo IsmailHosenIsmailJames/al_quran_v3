@@ -859,5 +859,15 @@
   "exactAlarmPermission": "सटीक अलार्म",
   "exactAlarmPermissionDesc": "नमाज़ के समय पर सटीक सूचनाएं चालू करता है",
   "appDefaultTone": "ऐप डिफ़ॉल्ट टोन",
-  "systemAlarmTone": "सिस्टम अलार्म टोन"
+  "systemAlarmTone": "सिस्टम अलार्म टोन",
+  "customCoordinatesOrAddress": "कस्टम निर्देशांक / पता",
+  "customCoordinatesOrAddressDesc": "पता खोजें या अक्षांश और देशांतर दर्ज करें",
+  "addressOrTownHint": "पता या शहर का नाम",
+  "latitudeRangeLabel": "अक्षांश (-90..90)",
+  "longitudeRangeLabel": "देशांतर (-180..180)",
+  "optionalCityLabelHint": "वैकल्पिक शहर / नाम",
+  "invalidLatitudeError": "अक्षांश -90 से 90 के बीच होना चाहिए",
+  "invalidLongitudeError": "देशांतर -180 से 180 के बीच होना चाहिए",
+  "lowCompassAccuracyCalibration": "कंपास की सटीकता कम है — कैलिब्रेट करने के लिए फ़ोन को 8 के आकार में घुमाएं",
+  "distanceLabel": "दूरी"
 }

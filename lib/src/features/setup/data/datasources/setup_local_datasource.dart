@@ -6,10 +6,22 @@ class SetupLocalDataSource {
   static const String _userBoxName = "user";
   static const String _keyIsSetupComplete = "is_setup_complete";
   static const String _keyAppLanguage = "app_language";
+  static const String keySetupInProgress = "setup_in_progress";
 
   Box get _box => Hive.box(_userBoxName);
 
+  bool isSetupInProgress() {
+    return _box.get(keySetupInProgress, defaultValue: false) == true;
+  }
+
+  Future<void> saveSetupInProgress(bool inProgress) async {
+    await _box.put(keySetupInProgress, inProgress);
+  }
+
   bool isSetupComplete() {
+    if (isSetupInProgress()) {
+      return false;
+    }
     if (_box.get(_keyIsSetupComplete, defaultValue: false) == true) {
       return true;
     }

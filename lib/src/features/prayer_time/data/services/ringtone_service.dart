@@ -72,6 +72,7 @@ class RingtoneService {
     bool isAlarm = false,
     bool loop = false,
     double? volume,
+    bool enforceVolume = false,
   }) async {
     if (!isSupported) return false;
     _ensureHandlerRegistered();
@@ -80,6 +81,7 @@ class RingtoneService {
         "uri": uri,
         "isAlarm": isAlarm,
         "loop": loop,
+        "enforceVolume": enforceVolume,
         "volume": ?volume,
       });
       return res ?? false;
@@ -163,6 +165,7 @@ class RingtoneService {
     required String channelName,
     String? soundUri,
     bool isAlarm = false,
+    bool playSound = true,
   }) async {
     if (!isSupported) return true;
     try {
@@ -172,11 +175,46 @@ class RingtoneService {
             "channelName": channelName,
             "soundUri": soundUri,
             "isAlarm": isAlarm,
+            "playSound": playSound,
           });
       return res ?? false;
     } catch (e) {
       debugPrint("Error creating native notification channel: $e");
       return false;
+    }
+  }
+
+  /// Deletes a native Android Notification Channel (e.g., after channel rotation).
+  static Future<bool> deleteNotificationChannel(String channelKey) async {
+    if (!isSupported) return true;
+    try {
+      final res = await _channel.invokeMethod<bool>(
+        "deleteNotificationChannel",
+        {"channelKey": channelKey},
+      );
+      return res ?? false;
+    } catch (e) {
+      debugPrint("Error deleting native notification channel: $e");
+      return false;
+    }
+  }
+
+  /// Computes geomagnetic declination in degrees at the given coordinates.
+  static Future<double> getMagneticDeclination({
+    required double latitude,
+    required double longitude,
+    double altitude = 0.0,
+  }) async {
+    if (!isSupported) return 0.0;
+    try {
+      final res = await _channel.invokeMethod<double>(
+        "getMagneticDeclination",
+        {"latitude": latitude, "longitude": longitude, "altitude": altitude},
+      );
+      return res ?? 0.0;
+    } catch (e) {
+      debugPrint("Error computing magnetic declination: $e");
+      return 0.0;
     }
   }
 

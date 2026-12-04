@@ -10,6 +10,17 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish artifacts to a GitHub Release (using pubspec.yaml version tag)"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Optional GitHub Release tag override (defaults to v<pubspec version>)"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,7 +41,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -215,7 +226,7 @@ jobs:
         shell: pwsh
         run: flutter build windows --release
 
-      - name: Package Windows Portable ZIP and MSIX
+      - name: Package Windows Portable ZIP, Setup EXE, and MSIX
         shell: pwsh
         run: |
           $versionLine = (Get-Content pubspec.yaml | Select-String -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
@@ -223,7 +234,94 @@ jobs:
           $msixVersion = "$appVersion.0"
           New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
           Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "dist/windows/Al-Quran-$appVersion-windows-x64-portable.zip" -Force
+
+          # Build standalone setup .exe with Inno Setup
+          $iscc = Get-Command "iscc" -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            foreach ($candidate in @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )) {
+              if (Test-Path $candidate) {
+                $iscc = Get-Item $candidate
+                break
+              }
+            }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "choco install innosetup failed with exit code $LASTEXITCODE"
+            }
+            $iscc = Get-Command "iscc" -ErrorAction SilentlyContinue
+            if (-not $iscc) {
+              foreach ($candidate in @(
+                "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+                "C:\Program Files\Inno Setup 6\ISCC.exe"
+              )) {
+                if (Test-Path $candidate) {
+                  $iscc = Get-Item $candidate
+                  break
+                }
+              }
+            }
+          }
+          if (-not $iscc) {
+            throw "Inno Setup compiler (ISCC.exe) not found after installation."
+          }
+
+          $issPath = Join-Path $env:TEMP "al_quran_setup.iss"
+          $releaseDir = (Resolve-Path "build/windows/x64/runner/Release").Path
+          $outDir = (Resolve-Path "dist/windows").Path
+          $iconFile = (Resolve-Path "windows/runner/resources/app_icon.ico").Path
+          $issLines = @(
+            '[Setup]'
+            'AppId={{B9F6AC9B-F4A4-426C-9C75-82E3872E24AB}'
+            'AppName=Al-Quran Tafsir Audio & Prayer'
+            "AppVersion=$appVersion"
+            'AppPublisher=MD. Ismail Hosen'
+            'AppPublisherURL=https://github.com/IsmailHosenIsmailJames/al_quran_v3'
+            'DefaultDirName={autopf}\Al-Quran'
+            'DefaultGroupName=Al-Quran'
+            "OutputDir=$outDir"
+            "OutputBaseFilename=Al-Quran-$appVersion-windows-x64-setup"
+            "SetupIconFile=$iconFile"
+            'Compression=lzma2'
+            'SolidCompression=yes'
+            'ArchitecturesAllowed=x64compatible'
+            'ArchitecturesInstallIn64BitMode=x64compatible'
+            ''
+            '[Files]'
+            "Source: `"$releaseDir\*`"; DestDir: `"{app}`"; Flags: ignoreversion recursesubdirs createallsubdirs"
+            ''
+            '[Icons]'
+            'Name: "{group}\Al-Quran"; Filename: "{app}\al_quran_v3.exe"'
+            'Name: "{autodesktop}\Al-Quran"; Filename: "{app}\al_quran_v3.exe"'
+            ''
+            '[Run]'
+            'Filename: "{app}\al_quran_v3.exe"; Description: "Launch Al-Quran"; Flags: nowait postinstall skipifsilent'
+          )
+          $issLines | Set-Content -Encoding UTF8 $issPath
+          $isccExe = if ($iscc.Path) { $iscc.Path } else { $iscc.FullName }
+          & $isccExe $issPath
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+          }
+
           dart run msix:create --build-windows false --version "$msixVersion" --output-path dist/windows --output-name "Al-Quran-$appVersion-windows-x64"
+          if ($LASTEXITCODE -ne 0) {
+            throw "msix:create failed with exit code $LASTEXITCODE"
+          }
+
+          foreach ($expected in @(
+            "dist/windows/Al-Quran-$appVersion-windows-x64-portable.zip",
+            "dist/windows/Al-Quran-$appVersion-windows-x64-setup.exe",
+            "dist/windows/Al-Quran-$appVersion-windows-x64.msix"
+          )) {
+            if (-not (Test-Path $expected)) {
+              throw "Expected Windows package missing: $expected"
+            }
+          }
           Get-ChildItem dist/windows
 
       - name: Upload Windows artifacts
@@ -266,7 +364,20 @@ jobs:
           DMG_STAGE="$(mktemp -d)"
           cp -a "$APP_PATH" "$DMG_STAGE/"
           ln -s /Applications "$DMG_STAGE/Applications"
-          hdiutil create -volname "Al Quran" -srcfolder "$DMG_STAGE" -ov -format UDZO "dist/macos/Al-Quran-${APP_VERSION}-macos.dmg"
+          mdutil -i off "$DMG_STAGE" >/dev/null 2>&1 || true
+          DMG_OUT="dist/macos/Al-Quran-${APP_VERSION}-macos.dmg"
+          for attempt in 1 2 3 4 5; do
+            rm -f "$DMG_OUT"
+            if hdiutil create -volname "Al Quran" -srcfolder "$DMG_STAGE" -ov -format UDZO -fs HFS+ "$DMG_OUT"; then
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "Error: hdiutil failed after 5 attempts" >&2
+              exit 1
+            fi
+            echo "hdiutil busy on attempt $attempt, retrying in 5s..."
+            sleep 5
+          done
           rm -rf "$DMG_STAGE"
           ls -lh dist/macos
 
@@ -314,7 +425,7 @@ jobs:
 
   publish_release:
     name: Publish GitHub Release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
     needs:
       - build_android
       - build_web
@@ -326,6 +437,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            RAW_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -n1)"
+            echo "tag=v${RAW_VERSION:-1.0.0}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -338,5 +464,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
           files: release-artifacts/*
           generate_release_notes: true

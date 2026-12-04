@@ -1,18 +1,23 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
+import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
-import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
+import "package:material_ui/material_ui.dart";
 
-/// A top navigation AppBar for the Mushaf reader view.
+/// Top navigation AppBar for the Mushaf reader view.
 class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
   final int currentPage;
   final bool isUiVisible;
   final VoidCallback onJumpPressed;
   final VoidCallback onDeletePressed;
   final VoidCallback onToggleFullscreen;
+  final ValueChanged<bool>? onSwitchToScriptView;
+  final String currentThemeMode;
+  final ValueChanged<String>? onThemeSelected;
 
   const MushafAppBar({
     super.key,
@@ -21,10 +26,29 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onJumpPressed,
     required this.onDeletePressed,
     required this.onToggleFullscreen,
+    this.onSwitchToScriptView,
+    this.currentThemeMode = "auto",
+    this.onThemeSelected,
   });
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight + 4);
+
+  String _localizedOrAscii(BuildContext context, int value) {
+    try {
+      return localizedNumber(context, value);
+    } catch (_) {
+      return value.toString();
+    }
+  }
+
+  String _surahTitle(BuildContext context, MushafPageDetails details) {
+    try {
+      return getSurahName(context, details.surahNumber);
+    } catch (_) {
+      return details.surahEnglishName;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +110,7 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    pageDetails.surahEnglishName,
+                                    _surahTitle(context, pageDetails),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -114,7 +138,7 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                             ),
                             const Gap(1),
                             Text(
-                              "${l10n.juz} ${pageDetails.juzNumber} • ${l10n.page} $currentPage/${MushafPageHelper.totalPages}",
+                              "${l10n.juz} ${_localizedOrAscii(context, pageDetails.juzNumber)} • ${l10n.page} ${_localizedOrAscii(context, currentPage)}/${_localizedOrAscii(context, MushafPageHelper.totalPages)}",
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -129,14 +153,74 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(
-                      FluentIcons.book_open_24_regular,
-                      size: 20,
+                  if (onSwitchToScriptView != null)
+                    PopupMenuButton<String>(
+                      tooltip: l10n.mushaf,
+                      icon: Icon(
+                        FluentIcons.book_open_24_filled,
+                        size: 20,
+                        color: themeState.primary,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      onSelected: (mode) {
+                        if (mode == "ayah_by_ayah") {
+                          onSwitchToScriptView!(true);
+                        } else if (mode == "reading_mode") {
+                          onSwitchToScriptView!(false);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        const PopupMenuItem<String>(
+                          value: "ayah_by_ayah",
+                          child: Row(
+                            children: [
+                              Icon(Icons.view_headline_rounded, size: 18),
+                              Gap(10),
+                              Expanded(child: Text("Ayah by Ayah")),
+                            ],
+                          ),
+                        ),
+                        const PopupMenuItem<String>(
+                          value: "reading_mode",
+                          child: Row(
+                            children: [
+                              Icon(FluentIcons.book_24_regular, size: 18),
+                              Gap(10),
+                              Expanded(child: Text("Reading Mode")),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: "mushaf",
+                          child: Row(
+                            children: [
+                              Icon(
+                                FluentIcons.book_open_24_filled,
+                                size: 18,
+                                color: themeState.primary,
+                              ),
+                              const Gap(10),
+                              Expanded(
+                                child: Text(
+                                  "${l10n.mushaf} (15-Line)",
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: themeState.primary,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.check_rounded,
+                                size: 16,
+                                color: themeState.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    tooltip: l10n.goToPage,
-                    onPressed: onJumpPressed,
-                  ),
                   IconButton(
                     icon: const Icon(
                       FluentIcons.full_screen_maximize_24_regular,
@@ -155,6 +239,9 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                         onDeletePressed();
                       } else if (val == "jump") {
                         onJumpPressed();
+                      } else if (val.startsWith("theme:") &&
+                          onThemeSelected != null) {
+                        onThemeSelected!(val.substring("theme:".length));
                       }
                     },
                     itemBuilder: (context) => [
@@ -168,10 +255,88 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                               color: themeState.primary,
                             ),
                             const Gap(10),
-                            Text(l10n.goToPage),
+                            Expanded(
+                              child: Text(
+                                l10n.goToPage,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
+                      if (onThemeSelected != null) ...[
+                        const PopupMenuDivider(),
+                        ...<({String id, String label, Color swatch})>[
+                          (
+                            id: "auto",
+                            label: "Paper: Auto",
+                            swatch: isDark
+                                ? const Color(0xFF121212)
+                                : const Color(0xFFFAF6EC),
+                          ),
+                          (
+                            id: "paper",
+                            label: "Paper: Warm",
+                            swatch: const Color(0xFFFAF6EC),
+                          ),
+                          (
+                            id: "sepia",
+                            label: "Paper: Sepia",
+                            swatch: const Color(0xFFF3E8D2),
+                          ),
+                          (
+                            id: "white",
+                            label: "Paper: White",
+                            swatch: const Color(0xFFFFFFFF),
+                          ),
+                          (
+                            id: "dark",
+                            label: "Paper: Dark",
+                            swatch: const Color(0xFF121212),
+                          ),
+                        ].map(
+                          (item) => PopupMenuItem<String>(
+                            value: "theme:${item.id}",
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 16,
+                                  height: 16,
+                                  decoration: BoxDecoration(
+                                    color: item.swatch,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.grey.shade400,
+                                    ),
+                                  ),
+                                ),
+                                const Gap(10),
+                                Expanded(
+                                  child: Text(
+                                    item.label,
+                                    style: TextStyle(
+                                      fontWeight: currentThemeMode == item.id
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: currentThemeMode == item.id
+                                          ? themeState.primary
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                if (currentThemeMode == item.id)
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                    color: themeState.primary,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const PopupMenuDivider(),
+                      ],
                       PopupMenuItem(
                         value: "delete",
                         child: Row(
@@ -182,9 +347,13 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                               color: Colors.red,
                             ),
                             const Gap(10),
-                            Text(
-                              l10n.deleteMushafData,
-                              style: const TextStyle(color: Colors.red),
+                            Expanded(
+                              child: Text(
+                                l10n.deleteMushafData,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.red),
+                              ),
                             ),
                           ],
                         ),

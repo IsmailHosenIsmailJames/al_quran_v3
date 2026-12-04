@@ -58,6 +58,15 @@ class FossLocationService {
     }
   }
 
+  static Future<bool> openAppSettingsPage() async {
+    if (kIsWeb) return false;
+    try {
+      return await openAppSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<FossLocationPermission> checkPermission() async {
     if (kIsWeb) return FossLocationPermission.denied;
     final status = await Permission.locationWhenInUse.status;

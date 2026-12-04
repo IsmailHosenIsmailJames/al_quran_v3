@@ -2011,4 +2011,36 @@ class AppLocalizationsPs extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'د سیسټم د الارم غږ';
+
+  @override
+  String get customCoordinatesOrAddress => 'ځانګړي همغږي / پته';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'پته ولټوئ یا عرض البلد او طول البلد دننه کړئ';
+
+  @override
+  String get addressOrTownHint => 'پته یا د ښار نوم';
+
+  @override
+  String get latitudeRangeLabel => 'عرض البلد (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'طول البلد (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'اختیاري ښار / نښان';
+
+  @override
+  String get invalidLatitudeError => 'عرض البلد باید د -90 او 90 ترمنځ وي';
+
+  @override
+  String get invalidLongitudeError => 'طول البلد باید د -180 او 180 ترمنځ وي';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'د کمپاس دقت کم دی — د سمون لپاره تلیفون د ۸ په بڼه وګرځوئ';
+
+  @override
+  String get distanceLabel => 'واټن';
 }

@@ -2012,4 +2012,36 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'सिस्टम अलार्म टोन';
+
+  @override
+  String get customCoordinatesOrAddress => 'कस्टम निर्देशांक / पता';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'पता खोजें या अक्षांश और देशांतर दर्ज करें';
+
+  @override
+  String get addressOrTownHint => 'पता या शहर का नाम';
+
+  @override
+  String get latitudeRangeLabel => 'अक्षांश (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'देशांतर (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'वैकल्पिक शहर / नाम';
+
+  @override
+  String get invalidLatitudeError => 'अक्षांश -90 से 90 के बीच होना चाहिए';
+
+  @override
+  String get invalidLongitudeError => 'देशांतर -180 से 180 के बीच होना चाहिए';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'कंपास की सटीकता कम है — कैलिब्रेट करने के लिए फ़ोन को 8 के आकार में घुमाएं';
+
+  @override
+  String get distanceLabel => 'दूरी';
 }

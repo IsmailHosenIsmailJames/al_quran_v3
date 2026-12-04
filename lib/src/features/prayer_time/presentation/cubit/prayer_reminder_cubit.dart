@@ -132,8 +132,6 @@ class PrayerReminderCubit extends Cubit<PrayerReminderState> {
     );
 
     if (result != null) {
-      final newChannelKey =
-          "prayer_reminder_${DateTime.now().millisecondsSinceEpoch}";
       emit(
         state.copyWith(
           selectedRingtoneUri: result.uri,
@@ -144,8 +142,7 @@ class PrayerReminderCubit extends Cubit<PrayerReminderState> {
       await ReminderScheduler.setSelectedRingtoneUri(result.uri);
       await ReminderScheduler.setSelectedRingtoneTitle(result.title);
       await ReminderScheduler.setSelectedRingtoneType("custom");
-      await ReminderScheduler.setNotificationChannelKey(newChannelKey);
-      await ReminderScheduler.syncNotificationChannel();
+      await ReminderScheduler.rotateNotificationChannels("custom");
       await ReminderScheduler.scheduleNotification();
     }
   }
@@ -173,8 +170,6 @@ class PrayerReminderCubit extends Cubit<PrayerReminderState> {
         break;
     }
 
-    final newChannelKey =
-        "prayer_reminder_${type}_${DateTime.now().millisecondsSinceEpoch}";
     emit(
       state.copyWith(
         selectedRingtoneUri: null,
@@ -185,8 +180,7 @@ class PrayerReminderCubit extends Cubit<PrayerReminderState> {
     await ReminderScheduler.setSelectedRingtoneUri(null);
     await ReminderScheduler.setSelectedRingtoneTitle(title);
     await ReminderScheduler.setSelectedRingtoneType(type);
-    await ReminderScheduler.setNotificationChannelKey(newChannelKey);
-    await ReminderScheduler.syncNotificationChannel();
+    await ReminderScheduler.rotateNotificationChannels(type);
     await ReminderScheduler.scheduleNotification();
   }
 
@@ -207,7 +201,12 @@ class PrayerReminderCubit extends Cubit<PrayerReminderState> {
                 ? "resource://raw/notification_sound"
                 : (state.selectedRingtoneUri ?? soundType));
 
-      final success = await RingtoneService.playRingtone(uri);
+      final enforce = state.enforceAlarmSound ?? false;
+      final success = await RingtoneService.playRingtone(
+        uri,
+        volume: state.soundVolume ?? 0.8,
+        enforceVolume: enforce,
+      );
       if (!success && !isClosed) {
         emit(state.copyWith(isPlayingPreview: false));
       }
@@ -295,19 +294,23 @@ class PrayerReminderCubit extends Cubit<PrayerReminderState> {
       }
     }
 
+    final shouldEnableMaster = preset != "all_off";
     emit(
       state.copyWith(
         prayerReminderModes: modes,
         enabledPrayers: enabled,
-        isPrayerRemindNotificationEnabled: true,
+        isPrayerRemindNotificationEnabled: shouldEnableMaster,
       ),
     );
 
-    await ReminderScheduler.enablePrayerRemindNotification();
     for (final entry in modes.entries) {
       await ReminderScheduler.setPrayerReminderMode(entry.key, entry.value);
     }
-    await ReminderScheduler.scheduleNotification();
+    if (shouldEnableMaster) {
+      await ReminderScheduler.enablePrayerRemindNotification();
+    } else {
+      await ReminderScheduler.disablePrayerRemindNotification();
+    }
   }
 
   Future<void> setPrayerReminderMode(

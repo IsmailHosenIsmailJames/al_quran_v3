@@ -2018,4 +2018,37 @@ class AppLocalizationsBn extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'সিস্টেম অ্যালার্ম টোন';
+
+  @override
+  String get customCoordinatesOrAddress => 'কাস্টম স্থানাঙ্ক / ঠিকানা';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'ঠিকানা খুঁজুন অথবা অক্ষাংশ ও দ্রাঘিমাংশ লিখুন';
+
+  @override
+  String get addressOrTownHint => 'ঠিকানা বা এলাকার নাম';
+
+  @override
+  String get latitudeRangeLabel => 'অক্ষাংশ (-৯০..৯০)';
+
+  @override
+  String get longitudeRangeLabel => 'দ্রাঘিমাংশ (-১৮০..১৮০)';
+
+  @override
+  String get optionalCityLabelHint => 'ঐচ্ছিক শহর / নাম';
+
+  @override
+  String get invalidLatitudeError => 'অক্ষাংশ -৯০ থেকে ৯০ এর মধ্যে হতে হবে';
+
+  @override
+  String get invalidLongitudeError =>
+      'দ্রাঘিমাংশ -১৮০ থেকে ১৮০ এর মধ্যে হতে হবে';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'কম্পাসের নির্ভুলতা কম — ক্যালিব্রেট করতে ফোনটি ৮-আকৃতিতে ঘোরান';
+
+  @override
+  String get distanceLabel => 'দূরত্ব';
 }

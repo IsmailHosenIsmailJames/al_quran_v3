@@ -30,6 +30,9 @@ class PrayerTimeline {
   final Duration durationUntilNext;
   final double progressElapsed;
 
+  static String? _cachedEventsKey;
+  static List<_PrayerTimelineEvent>? _cachedEvents;
+
   const PrayerTimeline({
     required this.currentPrayer,
     required this.nextPrayer,
@@ -40,50 +43,63 @@ class PrayerTimeline {
   });
 
   /// Calculates a continuous, gapless prayer timeline across midnight and day boundaries.
-  /// Accurately computes Tahajjud, Fajr, and Isha transitions regardless of timezone or time of day.
+  /// Caches the 3-day astronomical prayer schedule per `(date, coordinates, method, madhab)`
+  /// so per-second UI countdown ticks do zero redundant solar calculations.
   static PrayerTimeline calculate({
     required Coordinates coordinates,
     required CalculationParameters calculationParameters,
     required DateTime now,
   }) {
-    final yesterdayDate = DateTime(now.year, now.month, now.day - 1);
-    final todayDate = DateTime(now.year, now.month, now.day);
-    final tomorrowDate = DateTime(now.year, now.month, now.day + 1);
+    final cacheKey =
+        "${now.year}-${now.month}-${now.day}_"
+        "${coordinates.latitude.toStringAsFixed(5)}_${coordinates.longitude.toStringAsFixed(5)}_"
+        "${calculationParameters.method.name}_${calculationParameters.madhab?.name ?? 'shafi'}";
 
-    final ptYesterday = PrayerTimes(
-      coordinates: coordinates,
-      date: yesterdayDate,
-      calculationParameters: calculationParameters,
-      precision: true,
-    );
+    late final List<_PrayerTimelineEvent> events;
+    if (_cachedEventsKey == cacheKey && _cachedEvents != null) {
+      events = _cachedEvents!;
+    } else {
+      final yesterdayDate = DateTime(now.year, now.month, now.day - 1);
+      final todayDate = DateTime(now.year, now.month, now.day);
+      final tomorrowDate = DateTime(now.year, now.month, now.day + 1);
 
-    final ptToday = PrayerTimes(
-      coordinates: coordinates,
-      date: todayDate,
-      calculationParameters: calculationParameters,
-      precision: true,
-    );
+      final ptYesterday = PrayerTimes(
+        coordinates: coordinates,
+        date: yesterdayDate,
+        calculationParameters: calculationParameters,
+        precision: true,
+      );
 
-    final ptTomorrow = PrayerTimes(
-      coordinates: coordinates,
-      date: tomorrowDate,
-      calculationParameters: calculationParameters,
-      precision: true,
-    );
+      final ptToday = PrayerTimes(
+        coordinates: coordinates,
+        date: todayDate,
+        calculationParameters: calculationParameters,
+        precision: true,
+      );
 
-    final events = <_PrayerTimelineEvent>[
-      _PrayerTimelineEvent(Prayer.isha, ptYesterday.isha.toLocal()),
-      _PrayerTimelineEvent(Prayer.tahajjud, ptYesterday.tahajjud.toLocal()),
-      _PrayerTimelineEvent(Prayer.fajr, ptToday.fajr.toLocal()),
-      _PrayerTimelineEvent(Prayer.sunrise, ptToday.sunrise.toLocal()),
-      _PrayerTimelineEvent(Prayer.dhuhr, ptToday.dhuhr.toLocal()),
-      _PrayerTimelineEvent(Prayer.asr, ptToday.asr.toLocal()),
-      _PrayerTimelineEvent(Prayer.maghrib, ptToday.maghrib.toLocal()),
-      _PrayerTimelineEvent(Prayer.isha, ptToday.isha.toLocal()),
-      _PrayerTimelineEvent(Prayer.tahajjud, ptToday.tahajjud.toLocal()),
-      _PrayerTimelineEvent(Prayer.fajr, ptTomorrow.fajr.toLocal()),
-      _PrayerTimelineEvent(Prayer.sunrise, ptTomorrow.sunrise.toLocal()),
-    ];
+      final ptTomorrow = PrayerTimes(
+        coordinates: coordinates,
+        date: tomorrowDate,
+        calculationParameters: calculationParameters,
+        precision: true,
+      );
+
+      events = <_PrayerTimelineEvent>[
+        _PrayerTimelineEvent(Prayer.isha, ptYesterday.isha.toLocal()),
+        _PrayerTimelineEvent(Prayer.tahajjud, ptYesterday.tahajjud.toLocal()),
+        _PrayerTimelineEvent(Prayer.fajr, ptToday.fajr.toLocal()),
+        _PrayerTimelineEvent(Prayer.sunrise, ptToday.sunrise.toLocal()),
+        _PrayerTimelineEvent(Prayer.dhuhr, ptToday.dhuhr.toLocal()),
+        _PrayerTimelineEvent(Prayer.asr, ptToday.asr.toLocal()),
+        _PrayerTimelineEvent(Prayer.maghrib, ptToday.maghrib.toLocal()),
+        _PrayerTimelineEvent(Prayer.isha, ptToday.isha.toLocal()),
+        _PrayerTimelineEvent(Prayer.tahajjud, ptToday.tahajjud.toLocal()),
+        _PrayerTimelineEvent(Prayer.fajr, ptTomorrow.fajr.toLocal()),
+        _PrayerTimelineEvent(Prayer.sunrise, ptTomorrow.sunrise.toLocal()),
+      ];
+      _cachedEventsKey = cacheKey;
+      _cachedEvents = events;
+    }
 
     // Find the next upcoming event strictly after 'now'
     int nextIndex = -1;

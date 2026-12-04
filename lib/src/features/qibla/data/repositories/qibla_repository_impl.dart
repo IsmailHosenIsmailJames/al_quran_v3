@@ -1,14 +1,13 @@
 import "dart:async";
-import "dart:math" as math;
 
 import "package:al_quran_v3/src/features/qibla/data/datasources/compass_datasource.dart";
 import "package:al_quran_v3/src/features/qibla/data/datasources/vibration_datasource.dart";
 import "package:al_quran_v3/src/features/qibla/domain/repositories/qibla_repository.dart";
+import "package:al_quran_v3/src/features/qibla/domain/utils/qibla_math.dart";
 import "package:injectable/injectable.dart";
-import "package:vector_math/vector_math.dart" as vector;
 
-const double kaabaLatDegrees = 21.422487;
-const double kaabaLonDegrees = 39.826206;
+const double kaabaLatDegrees = kKaabaLatitude;
+const double kaabaLonDegrees = kKaabaLongitude;
 
 @LazySingleton(as: QiblaRepository)
 class QiblaRepositoryImpl implements QiblaRepository {
@@ -18,44 +17,29 @@ class QiblaRepositoryImpl implements QiblaRepository {
   QiblaRepositoryImpl(this._compassDatasource, this._vibrationDatasource);
 
   @override
-  Stream<double?> getCompassHeadingStream() {
+  Stream<CompassReading?> getCompassReadingStream() {
     final stream = _compassDatasource.compassEvents;
     if (stream == null) {
       return Stream.value(null);
     }
     return stream.map((event) {
-      double? heading = event.heading;
+      final heading = event.heading;
       if (heading == null) return null;
-      if (heading < 0) {
-        heading = 180 + (180 - heading.abs());
-      }
-      return heading;
+      return CompassReading(
+        heading: QiblaMath.normalizeAngle(heading),
+        accuracy: event.accuracy,
+      );
     });
   }
 
   @override
+  Stream<double?> getCompassHeadingStream() {
+    return getCompassReadingStream().map((reading) => reading?.heading);
+  }
+
+  @override
   double calculateQiblaAngle(double userLat, double userLon) {
-    if (userLat == kaabaLatDegrees && userLon == kaabaLonDegrees) {
-      return -1.0;
-    }
-
-    final double userLatRad = vector.radians(userLat);
-    final double userLonRad = vector.radians(userLon);
-    final double kaabaLatRad = vector.radians(kaabaLatDegrees);
-    final double kaabaLonRad = vector.radians(kaabaLonDegrees);
-
-    final double deltaLon = kaabaLonRad - userLonRad;
-
-    final double y = math.sin(deltaLon) * math.cos(kaabaLatRad);
-    final double x =
-        math.cos(userLatRad) * math.sin(kaabaLatRad) -
-        math.sin(userLatRad) * math.cos(kaabaLatRad) * math.cos(deltaLon);
-
-    final double bearingRad = math.atan2(y, x);
-    final double bearingDeg = vector.degrees(bearingRad);
-
-    final double qiblaAngle = (bearingDeg + 360) % 360;
-    return qiblaAngle;
+    return QiblaMath.calculateQiblaAngle(userLat, userLon);
   }
 
   @override

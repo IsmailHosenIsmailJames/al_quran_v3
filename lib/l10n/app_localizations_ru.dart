@@ -2026,4 +2026,36 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Системный сигнал будильника';
+
+  @override
+  String get customCoordinatesOrAddress => 'Свои координаты / Адрес';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Найдите адрес или введите широту и долготу';
+
+  @override
+  String get addressOrTownHint => 'Адрес или название города';
+
+  @override
+  String get latitudeRangeLabel => 'Широта (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Долгота (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Город / название (необязательно)';
+
+  @override
+  String get invalidLatitudeError => 'Широта должна быть от -90 до 90';
+
+  @override
+  String get invalidLongitudeError => 'Долгота должна быть от -180 до 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Низкая точность компаса — опишите телефоном восьмерку для калибровки';
+
+  @override
+  String get distanceLabel => 'Расстояние';
 }

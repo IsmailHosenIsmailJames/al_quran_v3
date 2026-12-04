@@ -2020,4 +2020,36 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Chuông báo thức hệ thống';
+
+  @override
+  String get customCoordinatesOrAddress => 'Tọa độ tùy chỉnh / Địa chỉ';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Tìm địa chỉ hoặc nhập vĩ độ & kinh độ';
+
+  @override
+  String get addressOrTownHint => 'Địa chỉ hoặc tên thành phố';
+
+  @override
+  String get latitudeRangeLabel => 'Vĩ độ (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Kinh độ (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Thành phố / nhãn tùy chọn';
+
+  @override
+  String get invalidLatitudeError => 'Vĩ độ phải từ -90 đến 90';
+
+  @override
+  String get invalidLongitudeError => 'Kinh độ phải từ -180 đến 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Độ chính xác la bàn thấp — hãy xoay điện thoại theo hình số 8 để hiệu chỉnh';
+
+  @override
+  String get distanceLabel => 'Khoảng cách';
 }

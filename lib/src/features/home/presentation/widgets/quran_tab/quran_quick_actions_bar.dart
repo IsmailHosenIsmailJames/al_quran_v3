@@ -2,6 +2,8 @@ import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/features/collections/presentation/screens/collection_page.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/presentation/screens/quran_resources_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/jump_to_ayah/popup_jump_to_ayah.dart";
@@ -20,6 +22,16 @@ class QuranQuickActionsBar extends StatelessWidget {
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final l10n = AppLocalizations.of(context);
 
+    MushafState? mushafState;
+    try {
+      mushafState = context.watch<MushafCubit>().state;
+    } catch (_) {
+      mushafState = null;
+    }
+    final bool isMushafDownloading =
+        mushafState != null &&
+        (mushafState.isDownloading || mushafState.isExtracting);
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
       child: Row(
@@ -30,6 +42,9 @@ class QuranQuickActionsBar extends StatelessWidget {
               icon: FluentIcons.book_open_24_filled,
               themeState: themeState,
               isDark: isDark,
+              downloadProgress: isMushafDownloading
+                  ? mushafState.downloadProgress
+                  : null,
               onTap: () {
                 Navigator.push(
                   context,
@@ -100,6 +115,7 @@ class _ActionTile extends StatelessWidget {
   final ThemeState themeState;
   final bool isDark;
   final VoidCallback onTap;
+  final double? downloadProgress;
 
   const _ActionTile({
     required this.label,
@@ -107,10 +123,15 @@ class _ActionTile extends StatelessWidget {
     required this.themeState,
     required this.isDark,
     required this.onTap,
+    this.downloadProgress,
   });
 
   @override
   Widget build(BuildContext context) {
+    final int? percent = downloadProgress == null
+        ? null
+        : (downloadProgress! * 100).clamp(0, 100).round();
+
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
@@ -120,9 +141,11 @@ class _ActionTile extends StatelessWidget {
           color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.white,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.grey.shade200,
+            color: downloadProgress != null
+                ? themeState.primary.withValues(alpha: 0.45)
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.grey.shade200),
           ),
           boxShadow: [
             if (!isDark)
@@ -136,16 +159,57 @@ class _ActionTile extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              height: 36,
-              width: 36,
-              decoration: BoxDecoration(
-                color: themeState.primary.withValues(
-                  alpha: isDark ? 0.2 : 0.12,
+            Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  height: 36,
+                  width: 36,
+                  decoration: BoxDecoration(
+                    color: themeState.primary.withValues(
+                      alpha: isDark ? 0.2 : 0.12,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 19, color: themeState.primary),
                 ),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 19, color: themeState.primary),
+                if (downloadProgress != null) ...[
+                  Positioned.fill(
+                    child: CircularProgressIndicator(
+                      value: downloadProgress! > 0 ? downloadProgress : null,
+                      strokeWidth: 2.2,
+                      color: themeState.primary,
+                      backgroundColor: themeState.primary.withValues(
+                        alpha: 0.16,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: -4,
+                    right: -12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: themeState.primary,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        "$percent%",
+                        style: const TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
             const Gap(6),
             Text(

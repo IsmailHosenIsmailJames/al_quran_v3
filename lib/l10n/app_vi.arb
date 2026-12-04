@@ -597,5 +597,15 @@
   "exactAlarmPermission": "Báo thức chính xác",
   "exactAlarmPermissionDesc": "Kích hoạt thông báo chính xác vào giờ cầu nguyện",
   "appDefaultTone": "Âm mặc định ứng dụng",
-  "systemAlarmTone": "Chuông báo thức hệ thống"
+  "systemAlarmTone": "Chuông báo thức hệ thống",
+  "customCoordinatesOrAddress": "Tọa độ tùy chỉnh / Địa chỉ",
+  "customCoordinatesOrAddressDesc": "Tìm địa chỉ hoặc nhập vĩ độ & kinh độ",
+  "addressOrTownHint": "Địa chỉ hoặc tên thành phố",
+  "latitudeRangeLabel": "Vĩ độ (-90..90)",
+  "longitudeRangeLabel": "Kinh độ (-180..180)",
+  "optionalCityLabelHint": "Thành phố / nhãn tùy chọn",
+  "invalidLatitudeError": "Vĩ độ phải từ -90 đến 90",
+  "invalidLongitudeError": "Kinh độ phải từ -180 đến 180",
+  "lowCompassAccuracyCalibration": "Độ chính xác la bàn thấp — hãy xoay điện thoại theo hình số 8 để hiệu chỉnh",
+  "distanceLabel": "Khoảng cách"
 }

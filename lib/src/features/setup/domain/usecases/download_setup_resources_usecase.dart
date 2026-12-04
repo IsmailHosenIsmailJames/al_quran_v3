@@ -18,11 +18,18 @@ class DownloadSetupResourcesUseCase {
     required SetupConfig config,
     required String segmentsUrl,
   }) async* {
-    await setupRepository.saveAppLanguage(config.appLanguageCode);
+    await setupRepository.saveSetupInProgress(true);
 
-    yield* resourceRepository.downloadSetupResources(
+    await for (final progress in resourceRepository.downloadSetupResources(
       config: config,
       segmentsUrl: segmentsUrl,
-    );
+    )) {
+      if (progress.status == DownloadStepStatus.completed) {
+        await setupRepository.saveAppLanguage(config.appLanguageCode);
+        await setupRepository.saveSetupComplete(true);
+        await setupRepository.saveSetupInProgress(false);
+      }
+      yield progress;
+    }
   }
 }

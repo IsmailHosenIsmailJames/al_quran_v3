@@ -197,7 +197,7 @@ class AutoScrollFloatingHud extends StatelessWidget {
                       ),
                     ),
 
-                    const Gap(10),
+                    const Gap(8),
 
                     // Current Status & Ayah Info
                     Flexible(
@@ -208,17 +208,21 @@ class AutoScrollFloatingHud extends StatelessWidget {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                "Auto-Scroll",
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? Colors.white
-                                      : const Color(0xFF111827),
+                              Flexible(
+                                child: Text(
+                                  "Auto-Scroll",
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF111827),
+                                  ),
                                 ),
                               ),
-                              const Gap(6),
+                              const Gap(5),
                               if (isPausedByTouch)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -270,6 +274,8 @@ class AutoScrollFloatingHud extends StatelessWidget {
                             state.currentAyahKey != null
                                 ? "Ayah ${state.currentAyahKey}"
                                 : "Reading",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
                               color: isDark
@@ -281,7 +287,7 @@ class AutoScrollFloatingHud extends StatelessWidget {
                       ),
                     ),
 
-                    const Gap(10),
+                    const Gap(8),
 
                     // Speed Stepper [-] [Speed] [+]
                     Container(
@@ -314,7 +320,7 @@ class AutoScrollFloatingHud extends StatelessWidget {
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
+                                horizontal: 6,
                                 vertical: 4,
                               ),
                               child: Text(
@@ -339,16 +345,16 @@ class AutoScrollFloatingHud extends StatelessWidget {
                       ),
                     ),
 
-                    const Gap(6),
+                    const Gap(4),
 
                     // Close HUD Button
                     IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 22),
+                      icon: const Icon(Icons.close_rounded, size: 20),
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(6),
                       constraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
+                        minWidth: 34,
+                        minHeight: 34,
                       ),
                       color: isDark
                           ? Colors.grey.shade400
@@ -382,7 +388,7 @@ class AutoScrollFloatingHud extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+          padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 6.0),
           child: Icon(
             icon,
             size: 18,

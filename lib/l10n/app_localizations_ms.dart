@@ -2010,4 +2010,36 @@ class AppLocalizationsMs extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'Nada Penggera Sistem';
+
+  @override
+  String get customCoordinatesOrAddress => 'Koordinat Tersuai / Alamat';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'Cari alamat atau masukkan latitud & longitud';
+
+  @override
+  String get addressOrTownHint => 'Alamat atau nama bandar';
+
+  @override
+  String get latitudeRangeLabel => 'Lat (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'Lon (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'Bandar / label pilihan';
+
+  @override
+  String get invalidLatitudeError => 'Latitud mestilah antara -90 dan 90';
+
+  @override
+  String get invalidLongitudeError => 'Longitud mestilah antara -180 dan 180';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'Ketepatan kompas rendah — gerakkan telefon bentuk angka 8 untuk menentukur';
+
+  @override
+  String get distanceLabel => 'Jarak';
 }

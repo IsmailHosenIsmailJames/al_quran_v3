@@ -26,94 +26,86 @@ class _OthersSettingsState extends State<OthersSettings> {
 
     return BlocBuilder<OthersSettingsCubit, OthersSettingsState>(
       builder: (context, state) {
+        final dividerColor = isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.grey.shade200;
+
         return Column(
           children: [
             // App Language Tile
             BlocBuilder<LanguageCubit, MyAppLocalization>(
               builder: (context, currentLanguage) {
-                return Material(
-                  color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AppLanguageSettings(),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const AppLanguageSettings(),
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.06)
-                              : Colors.grey.shade200,
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: themeState.primary.withValues(
+                              alpha: isDark ? 0.2 : 0.1,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            FluentIcons.local_language_24_regular,
+                            size: 18,
+                            color: themeState.primary,
+                          ),
                         ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: themeState.primary.withValues(
-                                alpha: isDark ? 0.2 : 0.1,
+                        const Gap(12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.appLanguage,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              FluentIcons.local_language_24_regular,
-                              size: 18,
-                              color: themeState.primary,
-                            ),
-                          ),
-                          const Gap(12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l10n.appLanguage,
-                                  style: const TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              const Gap(2),
+                              Text(
+                                "${currentLanguage.native} (${currentLanguage.english})",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isDark
+                                      ? Colors.grey.shade400
+                                      : Colors.grey.shade600,
                                 ),
-                                const Gap(2),
-                                Text(
-                                  "${currentLanguage.native} (${currentLanguage.english})",
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isDark
-                                        ? Colors.grey.shade400
-                                        : Colors.grey.shade600,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                          Icon(
-                            FluentIcons.chevron_right_20_regular,
-                            size: 16,
-                            color: isDark
-                                ? Colors.grey.shade500
-                                : Colors.grey.shade400,
-                          ),
-                        ],
-                      ),
+                        ),
+                        Icon(
+                          FluentIcons.chevron_right_20_regular,
+                          size: 16,
+                          color: isDark
+                              ? Colors.grey.shade500
+                              : Colors.grey.shade400,
+                        ),
+                      ],
                     ),
                   ),
                 );
               },
             ),
 
-            const Gap(10),
+            Divider(height: 1, color: dividerColor),
 
             // Keep Screen Awake (Wake Lock)
             _buildSwitchTile(
@@ -128,7 +120,7 @@ class _OthersSettingsState extends State<OthersSettings> {
               },
             ),
 
-            const Gap(10),
+            Divider(height: 1, color: dividerColor),
 
             // Remember Home Tab
             _buildSwitchTile(
@@ -157,24 +149,15 @@ class _OthersSettingsState extends State<OthersSettings> {
     required Color themePrimary,
     required ValueChanged<bool> onChanged,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.grey.shade200,
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: themePrimary.withValues(alpha: isDark ? 0.2 : 0.1),
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(icon, size: 18, color: themePrimary),
           ),
@@ -205,8 +188,10 @@ class _OthersSettingsState extends State<OthersSettings> {
               ],
             ),
           ),
+          const Gap(8),
           Switch.adaptive(
             value: value,
+            activeThumbColor: Colors.white,
             activeTrackColor: themePrimary,
             onChanged: onChanged,
           ),

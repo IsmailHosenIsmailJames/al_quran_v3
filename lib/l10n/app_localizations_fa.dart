@@ -2004,4 +2004,36 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get systemAlarmTone => 'صدای زنگ سیستم';
+
+  @override
+  String get customCoordinatesOrAddress => 'مختصات سفارشی / نشانی';
+
+  @override
+  String get customCoordinatesOrAddressDesc =>
+      'نشانی را جستجو کنید یا عرض و طول جغرافیایی را وارد کنید';
+
+  @override
+  String get addressOrTownHint => 'نشانی یا نام شهر';
+
+  @override
+  String get latitudeRangeLabel => 'عرض (-90..90)';
+
+  @override
+  String get longitudeRangeLabel => 'طول (-180..180)';
+
+  @override
+  String get optionalCityLabelHint => 'شهر / برچسب اختیاری';
+
+  @override
+  String get invalidLatitudeError => 'عرض جغرافیایی باید بین -90 و 90 باشد';
+
+  @override
+  String get invalidLongitudeError => 'طول جغرافیایی باید بین -180 و 180 باشد';
+
+  @override
+  String get lowCompassAccuracyCalibration =>
+      'دقت قطب‌نما کم است — برای کالیبره کردن گوشی را به شکل ۸ حرکت دهید';
+
+  @override
+  String get distanceLabel => 'فاصله';
 }

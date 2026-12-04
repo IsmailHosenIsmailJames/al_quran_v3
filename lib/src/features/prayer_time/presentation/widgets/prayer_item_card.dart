@@ -1,6 +1,7 @@
 import "package:adhan_dart/adhan_dart.dart";
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/features/prayer_time/domain/models/prayer_reminder_mode.dart";
 import "package:al_quran_v3/src/features/prayer_time/presentation/cubit/prayer_reminder_cubit.dart";
 import "package:al_quran_v3/src/features/prayer_time/presentation/cubit/prayer_reminder_state.dart";
 import "package:al_quran_v3/src/features/prayer_time/presentation/helpers/prayer_time_helper.dart";
@@ -237,17 +238,22 @@ class PrayerItemCard extends StatelessWidget {
                       }
                     }
 
+                    final cubit = context.read<PrayerReminderCubit>();
+                    final bool willBeEnabled;
                     if (!isMasterEnabled) {
-                      await context
-                          .read<PrayerReminderCubit>()
-                          .enablePrayerRemindNotification();
+                      await cubit.enablePrayerRemindNotification();
+                      if (!(reminderState.enabledPrayers?[prayer] ?? false)) {
+                        final targetMode = prayer == Prayer.fajr
+                            ? PrayerReminderMode.alarm
+                            : PrayerReminderMode.notification;
+                        await cubit.setPrayerReminderMode(prayer, targetMode);
+                      }
+                      willBeEnabled = true;
+                    } else {
+                      await cubit.togglePrayerReminder(prayer);
+                      willBeEnabled = !isPrayerEnabled;
                     }
 
-                    await context
-                        .read<PrayerReminderCubit>()
-                        .togglePrayerReminder(prayer);
-
-                    final willBeEnabled = !isPrayerEnabled;
                     Fluttertoast.showToast(
                       msg: willBeEnabled
                           ? l10n.reminderAdded(localizedName)
