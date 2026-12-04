@@ -1,0 +1,5 @@
+• Background downloads with live notifications for Mushaf, Audio & Setup
+• Upgraded media controls (Seek 5s, Loop, Speed) & Vivo/OEM playback fix
+• Fixed release notification icons & Android 15 loopback streaming / word audio
+• Improved Audio Download Manager, 15-line Mushaf reader & calligraphic Ayah markers
+• Improved Prayer Alarms, Qibla compass & Location selection (100% FOSS)

@@ -41,6 +41,11 @@ android {
         }
     }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             val keyConfig: com.android.build.api.dsl.ApkSigningConfig.() -> Unit = {
@@ -82,6 +87,28 @@ android {
         }
     }
     buildToolsVersion = "36.1.0"
+}
+
+androidComponents {
+    onVariants { variant ->
+        if (project.findProperty("split-per-abi")?.toString()?.toBoolean() == true) {
+            val abiCodes = mapOf(
+                "armeabi-v7a" to 1,
+                "arm64-v8a" to 2,
+                "x86_64" to 3,
+            )
+            val baseCode = flutter.versionCode
+            variant.outputs.forEach { output ->
+                val abi = output.filters
+                    .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                    ?.identifier
+                val abiCode = abiCodes[abi]
+                if (abiCode != null) {
+                    output.versionCode.set(baseCode * 10 + abiCode)
+                }
+            }
+        }
+    }
 }
 
 kotlin {
