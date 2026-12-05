@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$IndoPakMushafState {
 
- int get currentPage; bool get isUiVisible; bool get isFullyDownloaded; int get cachedPageCount; bool get isDownloadingOffline; bool get isExtractingOffline; double get offlineDownloadProgress; String get offlineDownloadStatus; bool get hasOfflineError; String get offlineErrorMessage; int get cacheRevision;
+ bool get isChecking; bool get isDownloading; bool get isExtracting; double get downloadProgress; String get downloadStatus; bool get hasError; String get errorMessage; bool get dataReady; String get baseDirPath; int get currentPage; bool get isUiVisible;
 /// Create a copy of IndoPakMushafState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $IndoPakMushafStateCopyWith<IndoPakMushafState> get copyWith => _$IndoPakMushafS
 @override
 bool operator ==(Object other) {
   final _this = this as IndoPakMushafState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is IndoPakMushafState&&(identical(other.currentPage, _this.currentPage) || other.currentPage == _this.currentPage)&&(identical(other.isUiVisible, _this.isUiVisible) || other.isUiVisible == _this.isUiVisible)&&(identical(other.isFullyDownloaded, _this.isFullyDownloaded) || other.isFullyDownloaded == _this.isFullyDownloaded)&&(identical(other.cachedPageCount, _this.cachedPageCount) || other.cachedPageCount == _this.cachedPageCount)&&(identical(other.isDownloadingOffline, _this.isDownloadingOffline) || other.isDownloadingOffline == _this.isDownloadingOffline)&&(identical(other.isExtractingOffline, _this.isExtractingOffline) || other.isExtractingOffline == _this.isExtractingOffline)&&(identical(other.offlineDownloadProgress, _this.offlineDownloadProgress) || other.offlineDownloadProgress == _this.offlineDownloadProgress)&&(identical(other.offlineDownloadStatus, _this.offlineDownloadStatus) || other.offlineDownloadStatus == _this.offlineDownloadStatus)&&(identical(other.hasOfflineError, _this.hasOfflineError) || other.hasOfflineError == _this.hasOfflineError)&&(identical(other.offlineErrorMessage, _this.offlineErrorMessage) || other.offlineErrorMessage == _this.offlineErrorMessage)&&(identical(other.cacheRevision, _this.cacheRevision) || other.cacheRevision == _this.cacheRevision));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is IndoPakMushafState&&(identical(other.isChecking, _this.isChecking) || other.isChecking == _this.isChecking)&&(identical(other.isDownloading, _this.isDownloading) || other.isDownloading == _this.isDownloading)&&(identical(other.isExtracting, _this.isExtracting) || other.isExtracting == _this.isExtracting)&&(identical(other.downloadProgress, _this.downloadProgress) || other.downloadProgress == _this.downloadProgress)&&(identical(other.downloadStatus, _this.downloadStatus) || other.downloadStatus == _this.downloadStatus)&&(identical(other.hasError, _this.hasError) || other.hasError == _this.hasError)&&(identical(other.errorMessage, _this.errorMessage) || other.errorMessage == _this.errorMessage)&&(identical(other.dataReady, _this.dataReady) || other.dataReady == _this.dataReady)&&(identical(other.baseDirPath, _this.baseDirPath) || other.baseDirPath == _this.baseDirPath)&&(identical(other.currentPage, _this.currentPage) || other.currentPage == _this.currentPage)&&(identical(other.isUiVisible, _this.isUiVisible) || other.isUiVisible == _this.isUiVisible));
 }
 
 
 @override
 int get hashCode {
   final _this = this as IndoPakMushafState;
-  return Object.hash(runtimeType,_this.currentPage,_this.isUiVisible,_this.isFullyDownloaded,_this.cachedPageCount,_this.isDownloadingOffline,_this.isExtractingOffline,_this.offlineDownloadProgress,_this.offlineDownloadStatus,_this.hasOfflineError,_this.offlineErrorMessage,_this.cacheRevision);
+  return Object.hash(runtimeType,_this.isChecking,_this.isDownloading,_this.isExtracting,_this.downloadProgress,_this.downloadStatus,_this.hasError,_this.errorMessage,_this.dataReady,_this.baseDirPath,_this.currentPage,_this.isUiVisible);
 }
 
 @override
 String toString() {
   final _this = this as IndoPakMushafState;
-  return 'IndoPakMushafState(currentPage: ${_this.currentPage}, isUiVisible: ${_this.isUiVisible}, isFullyDownloaded: ${_this.isFullyDownloaded}, cachedPageCount: ${_this.cachedPageCount}, isDownloadingOffline: ${_this.isDownloadingOffline}, isExtractingOffline: ${_this.isExtractingOffline}, offlineDownloadProgress: ${_this.offlineDownloadProgress}, offlineDownloadStatus: ${_this.offlineDownloadStatus}, hasOfflineError: ${_this.hasOfflineError}, offlineErrorMessage: ${_this.offlineErrorMessage}, cacheRevision: ${_this.cacheRevision})';
+  return 'IndoPakMushafState(isChecking: ${_this.isChecking}, isDownloading: ${_this.isDownloading}, isExtracting: ${_this.isExtracting}, downloadProgress: ${_this.downloadProgress}, downloadStatus: ${_this.downloadStatus}, hasError: ${_this.hasError}, errorMessage: ${_this.errorMessage}, dataReady: ${_this.dataReady}, baseDirPath: ${_this.baseDirPath}, currentPage: ${_this.currentPage}, isUiVisible: ${_this.isUiVisible})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $IndoPakMushafStateCopyWith<$Res>  {
   factory $IndoPakMushafStateCopyWith(IndoPakMushafState value, $Res Function(IndoPakMushafState) _then) = _$IndoPakMushafStateCopyWithImpl;
 @useResult
 $Res call({
- int currentPage, bool isUiVisible, bool isFullyDownloaded, int cachedPageCount, bool isDownloadingOffline, bool isExtractingOffline, double offlineDownloadProgress, String offlineDownloadStatus, bool hasOfflineError, String offlineErrorMessage, int cacheRevision
+ bool isChecking, bool isDownloading, bool isExtracting, double downloadProgress, String downloadStatus, bool hasError, String errorMessage, bool dataReady, String baseDirPath, int currentPage, bool isUiVisible
 });
 
 
@@ -68,20 +68,20 @@ class _$IndoPakMushafStateCopyWithImpl<$Res>
 
 /// Create a copy of IndoPakMushafState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? currentPage = null,Object? isUiVisible = null,Object? isFullyDownloaded = null,Object? cachedPageCount = null,Object? isDownloadingOffline = null,Object? isExtractingOffline = null,Object? offlineDownloadProgress = null,Object? offlineDownloadStatus = null,Object? hasOfflineError = null,Object? offlineErrorMessage = null,Object? cacheRevision = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? isChecking = null,Object? isDownloading = null,Object? isExtracting = null,Object? downloadProgress = null,Object? downloadStatus = null,Object? hasError = null,Object? errorMessage = null,Object? dataReady = null,Object? baseDirPath = null,Object? currentPage = null,Object? isUiVisible = null,}) {
   return _then(IndoPakMushafState(
-currentPage: null == currentPage ? _self.currentPage : currentPage // ignore: cast_nullable_to_non_nullable
+isChecking: null == isChecking ? _self.isChecking : isChecking // ignore: cast_nullable_to_non_nullable
+as bool,isDownloading: null == isDownloading ? _self.isDownloading : isDownloading // ignore: cast_nullable_to_non_nullable
+as bool,isExtracting: null == isExtracting ? _self.isExtracting : isExtracting // ignore: cast_nullable_to_non_nullable
+as bool,downloadProgress: null == downloadProgress ? _self.downloadProgress : downloadProgress // ignore: cast_nullable_to_non_nullable
+as double,downloadStatus: null == downloadStatus ? _self.downloadStatus : downloadStatus // ignore: cast_nullable_to_non_nullable
+as String,hasError: null == hasError ? _self.hasError : hasError // ignore: cast_nullable_to_non_nullable
+as bool,errorMessage: null == errorMessage ? _self.errorMessage : errorMessage // ignore: cast_nullable_to_non_nullable
+as String,dataReady: null == dataReady ? _self.dataReady : dataReady // ignore: cast_nullable_to_non_nullable
+as bool,baseDirPath: null == baseDirPath ? _self.baseDirPath : baseDirPath // ignore: cast_nullable_to_non_nullable
+as String,currentPage: null == currentPage ? _self.currentPage : currentPage // ignore: cast_nullable_to_non_nullable
 as int,isUiVisible: null == isUiVisible ? _self.isUiVisible : isUiVisible // ignore: cast_nullable_to_non_nullable
-as bool,isFullyDownloaded: null == isFullyDownloaded ? _self.isFullyDownloaded : isFullyDownloaded // ignore: cast_nullable_to_non_nullable
-as bool,cachedPageCount: null == cachedPageCount ? _self.cachedPageCount : cachedPageCount // ignore: cast_nullable_to_non_nullable
-as int,isDownloadingOffline: null == isDownloadingOffline ? _self.isDownloadingOffline : isDownloadingOffline // ignore: cast_nullable_to_non_nullable
-as bool,isExtractingOffline: null == isExtractingOffline ? _self.isExtractingOffline : isExtractingOffline // ignore: cast_nullable_to_non_nullable
-as bool,offlineDownloadProgress: null == offlineDownloadProgress ? _self.offlineDownloadProgress : offlineDownloadProgress // ignore: cast_nullable_to_non_nullable
-as double,offlineDownloadStatus: null == offlineDownloadStatus ? _self.offlineDownloadStatus : offlineDownloadStatus // ignore: cast_nullable_to_non_nullable
-as String,hasOfflineError: null == hasOfflineError ? _self.hasOfflineError : hasOfflineError // ignore: cast_nullable_to_non_nullable
-as bool,offlineErrorMessage: null == offlineErrorMessage ? _self.offlineErrorMessage : offlineErrorMessage // ignore: cast_nullable_to_non_nullable
-as String,cacheRevision: null == cacheRevision ? _self.cacheRevision : cacheRevision // ignore: cast_nullable_to_non_nullable
-as int,
+as bool,
   ));
 }
 
@@ -166,10 +166,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int currentPage,  bool isUiVisible,  bool isFullyDownloaded,  int cachedPageCount,  bool isDownloadingOffline,  bool isExtractingOffline,  double offlineDownloadProgress,  String offlineDownloadStatus,  bool hasOfflineError,  String offlineErrorMessage,  int cacheRevision)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool isChecking,  bool isDownloading,  bool isExtracting,  double downloadProgress,  String downloadStatus,  bool hasError,  String errorMessage,  bool dataReady,  String baseDirPath,  int currentPage,  bool isUiVisible)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _IndoPakMushafState() when $default != null:
-return $default(_that.currentPage,_that.isUiVisible,_that.isFullyDownloaded,_that.cachedPageCount,_that.isDownloadingOffline,_that.isExtractingOffline,_that.offlineDownloadProgress,_that.offlineDownloadStatus,_that.hasOfflineError,_that.offlineErrorMessage,_that.cacheRevision);case _:
+return $default(_that.isChecking,_that.isDownloading,_that.isExtracting,_that.downloadProgress,_that.downloadStatus,_that.hasError,_that.errorMessage,_that.dataReady,_that.baseDirPath,_that.currentPage,_that.isUiVisible);case _:
   return orElse();
 
 }
@@ -187,10 +187,10 @@ return $default(_that.currentPage,_that.isUiVisible,_that.isFullyDownloaded,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int currentPage,  bool isUiVisible,  bool isFullyDownloaded,  int cachedPageCount,  bool isDownloadingOffline,  bool isExtractingOffline,  double offlineDownloadProgress,  String offlineDownloadStatus,  bool hasOfflineError,  String offlineErrorMessage,  int cacheRevision)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool isChecking,  bool isDownloading,  bool isExtracting,  double downloadProgress,  String downloadStatus,  bool hasError,  String errorMessage,  bool dataReady,  String baseDirPath,  int currentPage,  bool isUiVisible)  $default,) {final _that = this;
 switch (_that) {
 case _IndoPakMushafState():
-return $default(_that.currentPage,_that.isUiVisible,_that.isFullyDownloaded,_that.cachedPageCount,_that.isDownloadingOffline,_that.isExtractingOffline,_that.offlineDownloadProgress,_that.offlineDownloadStatus,_that.hasOfflineError,_that.offlineErrorMessage,_that.cacheRevision);case _:
+return $default(_that.isChecking,_that.isDownloading,_that.isExtracting,_that.downloadProgress,_that.downloadStatus,_that.hasError,_that.errorMessage,_that.dataReady,_that.baseDirPath,_that.currentPage,_that.isUiVisible);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -207,10 +207,10 @@ return $default(_that.currentPage,_that.isUiVisible,_that.isFullyDownloaded,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int currentPage,  bool isUiVisible,  bool isFullyDownloaded,  int cachedPageCount,  bool isDownloadingOffline,  bool isExtractingOffline,  double offlineDownloadProgress,  String offlineDownloadStatus,  bool hasOfflineError,  String offlineErrorMessage,  int cacheRevision)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool isChecking,  bool isDownloading,  bool isExtracting,  double downloadProgress,  String downloadStatus,  bool hasError,  String errorMessage,  bool dataReady,  String baseDirPath,  int currentPage,  bool isUiVisible)?  $default,) {final _that = this;
 switch (_that) {
 case _IndoPakMushafState() when $default != null:
-return $default(_that.currentPage,_that.isUiVisible,_that.isFullyDownloaded,_that.cachedPageCount,_that.isDownloadingOffline,_that.isExtractingOffline,_that.offlineDownloadProgress,_that.offlineDownloadStatus,_that.hasOfflineError,_that.offlineErrorMessage,_that.cacheRevision);case _:
+return $default(_that.isChecking,_that.isDownloading,_that.isExtracting,_that.downloadProgress,_that.downloadStatus,_that.hasError,_that.errorMessage,_that.dataReady,_that.baseDirPath,_that.currentPage,_that.isUiVisible);case _:
   return null;
 
 }
@@ -222,20 +222,20 @@ return $default(_that.currentPage,_that.isUiVisible,_that.isFullyDownloaded,_tha
 
 
 class _IndoPakMushafState implements IndoPakMushafState {
-  const _IndoPakMushafState({this.currentPage = 1, this.isUiVisible = true, this.isFullyDownloaded = false, this.cachedPageCount = 0, this.isDownloadingOffline = false, this.isExtractingOffline = false, this.offlineDownloadProgress = 0.0, this.offlineDownloadStatus = "", this.hasOfflineError = false, this.offlineErrorMessage = "", this.cacheRevision = 0});
+  const _IndoPakMushafState({this.isChecking = true, this.isDownloading = false, this.isExtracting = false, this.downloadProgress = 0.0, this.downloadStatus = "", this.hasError = false, this.errorMessage = "", this.dataReady = false, this.baseDirPath = "", this.currentPage = 1, this.isUiVisible = true});
   
 
+@override@JsonKey() final  bool isChecking;
+@override@JsonKey() final  bool isDownloading;
+@override@JsonKey() final  bool isExtracting;
+@override@JsonKey() final  double downloadProgress;
+@override@JsonKey() final  String downloadStatus;
+@override@JsonKey() final  bool hasError;
+@override@JsonKey() final  String errorMessage;
+@override@JsonKey() final  bool dataReady;
+@override@JsonKey() final  String baseDirPath;
 @override@JsonKey() final  int currentPage;
 @override@JsonKey() final  bool isUiVisible;
-@override@JsonKey() final  bool isFullyDownloaded;
-@override@JsonKey() final  int cachedPageCount;
-@override@JsonKey() final  bool isDownloadingOffline;
-@override@JsonKey() final  bool isExtractingOffline;
-@override@JsonKey() final  double offlineDownloadProgress;
-@override@JsonKey() final  String offlineDownloadStatus;
-@override@JsonKey() final  bool hasOfflineError;
-@override@JsonKey() final  String offlineErrorMessage;
-@override@JsonKey() final  int cacheRevision;
 
 /// Create a copy of IndoPakMushafState
 /// with the given fields replaced by the non-null parameter values.
@@ -247,18 +247,18 @@ _$IndoPakMushafStateCopyWith<_IndoPakMushafState> get copyWith => __$IndoPakMush
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _IndoPakMushafState&&(identical(other.currentPage, currentPage) || other.currentPage == currentPage)&&(identical(other.isUiVisible, isUiVisible) || other.isUiVisible == isUiVisible)&&(identical(other.isFullyDownloaded, isFullyDownloaded) || other.isFullyDownloaded == isFullyDownloaded)&&(identical(other.cachedPageCount, cachedPageCount) || other.cachedPageCount == cachedPageCount)&&(identical(other.isDownloadingOffline, isDownloadingOffline) || other.isDownloadingOffline == isDownloadingOffline)&&(identical(other.isExtractingOffline, isExtractingOffline) || other.isExtractingOffline == isExtractingOffline)&&(identical(other.offlineDownloadProgress, offlineDownloadProgress) || other.offlineDownloadProgress == offlineDownloadProgress)&&(identical(other.offlineDownloadStatus, offlineDownloadStatus) || other.offlineDownloadStatus == offlineDownloadStatus)&&(identical(other.hasOfflineError, hasOfflineError) || other.hasOfflineError == hasOfflineError)&&(identical(other.offlineErrorMessage, offlineErrorMessage) || other.offlineErrorMessage == offlineErrorMessage)&&(identical(other.cacheRevision, cacheRevision) || other.cacheRevision == cacheRevision));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _IndoPakMushafState&&(identical(other.isChecking, isChecking) || other.isChecking == isChecking)&&(identical(other.isDownloading, isDownloading) || other.isDownloading == isDownloading)&&(identical(other.isExtracting, isExtracting) || other.isExtracting == isExtracting)&&(identical(other.downloadProgress, downloadProgress) || other.downloadProgress == downloadProgress)&&(identical(other.downloadStatus, downloadStatus) || other.downloadStatus == downloadStatus)&&(identical(other.hasError, hasError) || other.hasError == hasError)&&(identical(other.errorMessage, errorMessage) || other.errorMessage == errorMessage)&&(identical(other.dataReady, dataReady) || other.dataReady == dataReady)&&(identical(other.baseDirPath, baseDirPath) || other.baseDirPath == baseDirPath)&&(identical(other.currentPage, currentPage) || other.currentPage == currentPage)&&(identical(other.isUiVisible, isUiVisible) || other.isUiVisible == isUiVisible));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,currentPage,isUiVisible,isFullyDownloaded,cachedPageCount,isDownloadingOffline,isExtractingOffline,offlineDownloadProgress,offlineDownloadStatus,hasOfflineError,offlineErrorMessage,cacheRevision);
+    return Object.hash(runtimeType,isChecking,isDownloading,isExtracting,downloadProgress,downloadStatus,hasError,errorMessage,dataReady,baseDirPath,currentPage,isUiVisible);
 }
 
 @override
 String toString() {
-    return 'IndoPakMushafState(currentPage: $currentPage, isUiVisible: $isUiVisible, isFullyDownloaded: $isFullyDownloaded, cachedPageCount: $cachedPageCount, isDownloadingOffline: $isDownloadingOffline, isExtractingOffline: $isExtractingOffline, offlineDownloadProgress: $offlineDownloadProgress, offlineDownloadStatus: $offlineDownloadStatus, hasOfflineError: $hasOfflineError, offlineErrorMessage: $offlineErrorMessage, cacheRevision: $cacheRevision)';
+    return 'IndoPakMushafState(isChecking: $isChecking, isDownloading: $isDownloading, isExtracting: $isExtracting, downloadProgress: $downloadProgress, downloadStatus: $downloadStatus, hasError: $hasError, errorMessage: $errorMessage, dataReady: $dataReady, baseDirPath: $baseDirPath, currentPage: $currentPage, isUiVisible: $isUiVisible)';
 }
 
 
@@ -269,7 +269,7 @@ abstract mixin class _$IndoPakMushafStateCopyWith<$Res> implements $IndoPakMusha
   factory _$IndoPakMushafStateCopyWith(_IndoPakMushafState value, $Res Function(_IndoPakMushafState) _then) = __$IndoPakMushafStateCopyWithImpl;
 @override @useResult
 $Res call({
- int currentPage, bool isUiVisible, bool isFullyDownloaded, int cachedPageCount, bool isDownloadingOffline, bool isExtractingOffline, double offlineDownloadProgress, String offlineDownloadStatus, bool hasOfflineError, String offlineErrorMessage, int cacheRevision
+ bool isChecking, bool isDownloading, bool isExtracting, double downloadProgress, String downloadStatus, bool hasError, String errorMessage, bool dataReady, String baseDirPath, int currentPage, bool isUiVisible
 });
 
 
@@ -286,20 +286,20 @@ class __$IndoPakMushafStateCopyWithImpl<$Res>
 
 /// Create a copy of IndoPakMushafState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? currentPage = null,Object? isUiVisible = null,Object? isFullyDownloaded = null,Object? cachedPageCount = null,Object? isDownloadingOffline = null,Object? isExtractingOffline = null,Object? offlineDownloadProgress = null,Object? offlineDownloadStatus = null,Object? hasOfflineError = null,Object? offlineErrorMessage = null,Object? cacheRevision = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? isChecking = null,Object? isDownloading = null,Object? isExtracting = null,Object? downloadProgress = null,Object? downloadStatus = null,Object? hasError = null,Object? errorMessage = null,Object? dataReady = null,Object? baseDirPath = null,Object? currentPage = null,Object? isUiVisible = null,}) {
   return _then(_IndoPakMushafState(
-currentPage: null == currentPage ? _self.currentPage : currentPage // ignore: cast_nullable_to_non_nullable
+isChecking: null == isChecking ? _self.isChecking : isChecking // ignore: cast_nullable_to_non_nullable
+as bool,isDownloading: null == isDownloading ? _self.isDownloading : isDownloading // ignore: cast_nullable_to_non_nullable
+as bool,isExtracting: null == isExtracting ? _self.isExtracting : isExtracting // ignore: cast_nullable_to_non_nullable
+as bool,downloadProgress: null == downloadProgress ? _self.downloadProgress : downloadProgress // ignore: cast_nullable_to_non_nullable
+as double,downloadStatus: null == downloadStatus ? _self.downloadStatus : downloadStatus // ignore: cast_nullable_to_non_nullable
+as String,hasError: null == hasError ? _self.hasError : hasError // ignore: cast_nullable_to_non_nullable
+as bool,errorMessage: null == errorMessage ? _self.errorMessage : errorMessage // ignore: cast_nullable_to_non_nullable
+as String,dataReady: null == dataReady ? _self.dataReady : dataReady // ignore: cast_nullable_to_non_nullable
+as bool,baseDirPath: null == baseDirPath ? _self.baseDirPath : baseDirPath // ignore: cast_nullable_to_non_nullable
+as String,currentPage: null == currentPage ? _self.currentPage : currentPage // ignore: cast_nullable_to_non_nullable
 as int,isUiVisible: null == isUiVisible ? _self.isUiVisible : isUiVisible // ignore: cast_nullable_to_non_nullable
-as bool,isFullyDownloaded: null == isFullyDownloaded ? _self.isFullyDownloaded : isFullyDownloaded // ignore: cast_nullable_to_non_nullable
-as bool,cachedPageCount: null == cachedPageCount ? _self.cachedPageCount : cachedPageCount // ignore: cast_nullable_to_non_nullable
-as int,isDownloadingOffline: null == isDownloadingOffline ? _self.isDownloadingOffline : isDownloadingOffline // ignore: cast_nullable_to_non_nullable
-as bool,isExtractingOffline: null == isExtractingOffline ? _self.isExtractingOffline : isExtractingOffline // ignore: cast_nullable_to_non_nullable
-as bool,offlineDownloadProgress: null == offlineDownloadProgress ? _self.offlineDownloadProgress : offlineDownloadProgress // ignore: cast_nullable_to_non_nullable
-as double,offlineDownloadStatus: null == offlineDownloadStatus ? _self.offlineDownloadStatus : offlineDownloadStatus // ignore: cast_nullable_to_non_nullable
-as String,hasOfflineError: null == hasOfflineError ? _self.hasOfflineError : hasOfflineError // ignore: cast_nullable_to_non_nullable
-as bool,offlineErrorMessage: null == offlineErrorMessage ? _self.offlineErrorMessage : offlineErrorMessage // ignore: cast_nullable_to_non_nullable
-as String,cacheRevision: null == cacheRevision ? _self.cacheRevision : cacheRevision // ignore: cast_nullable_to_non_nullable
-as int,
+as bool,
   ));
 }
 

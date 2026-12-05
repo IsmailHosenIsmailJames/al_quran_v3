@@ -1,3 +1,5 @@
+import "dart:io";
+
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/localization/language_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
@@ -21,6 +23,7 @@ import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ay
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/word_playing_state_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/screens/quran_script_view.dart";
+import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -45,11 +48,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeHistoryRepo fakeHistoryRepo;
   late QuranHistoryCubit quranHistoryCubit;
+  late Directory tempHiveDir;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await ThemeFunctions.initThemeFunction();
-    Hive.init("./test_hive_quran_view");
+    tempHiveDir = Directory.systemTemp.createTempSync("test_hive_quran_view_");
+    Hive.init(tempHiveDir.path);
     if (!Hive.isBoxOpen("user")) {
       await Hive.openBox("user");
     }
@@ -73,8 +78,19 @@ void main() {
     );
   });
 
+  tearDown(() async {
+    await quranHistoryCubit.close();
+  });
+
   tearDownAll(() async {
-    await Hive.close();
+    try {
+      await Hive.close().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+    try {
+      if (tempHiveDir.existsSync()) {
+        tempHiveDir.deleteSync(recursive: true);
+      }
+    } catch (_) {}
   });
 
   Widget buildWrapper({
@@ -174,6 +190,76 @@ void main() {
 
         expect(ayahToHighlight.state, equals("2:9"));
         expect(ayahScrollInfoCubit.state.dropdownAyahKey, equals("2:9"));
+      },
+    );
+
+    testWidgets(
+      "keyboard arrowDown/arrowUp/pageDown scroll smoothly in Ayah-by-Ayah and Reading modes",
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final ayahToHighlight = AyahToHighlight();
+        final ayahScrollInfoCubit = AyahByAyahInScrollInfoCubit();
+        ayahScrollInfoCubit.setData(isAyahByAyah: true);
+
+        await tester.pumpWidget(
+          buildWrapper(
+            ayahToHighlight: ayahToHighlight,
+            ayahScrollInfoCubit: ayahScrollInfoCubit,
+            child: const QuranScriptView(
+              startKey: "2:1",
+              endKey: "2:286",
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Scroll down with ArrowDown multiple times in Ayah-by-Ayah mode
+        for (int i = 0; i < 6; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(ayahScrollInfoCubit.state.dropdownAyahKey, isNot("2:1"));
+
+        // Scroll back up with PageUp
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Switch to Reading Mode and verify ArrowDown scrolls smoothly too
+        ayahScrollInfoCubit.setData(isAyahByAyah: false);
+        await tester.pumpAndSettle();
+
+        for (int i = 0; i < 4; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // When typing in sidebar search field, keyboard scroll shortcuts are ignored
+        final searchField = find.byType(TextField);
+        if (searchField.evaluate().isNotEmpty) {
+          await tester.tap(searchField.first);
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await ayahScrollInfoCubit.close();
+        await ayahToHighlight.close();
       },
     );
   });

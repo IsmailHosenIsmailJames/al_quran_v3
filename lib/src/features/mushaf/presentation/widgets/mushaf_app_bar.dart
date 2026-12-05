@@ -21,11 +21,7 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ValueChanged<String>? onThemeSelected;
   final MushafType mushafType;
   final ValueChanged<MushafType>? onSwitchMushafType;
-  final bool? isOfflineReady;
-  final bool isDownloadingOffline;
-  final double offlineDownloadProgress;
-  final VoidCallback? onDownloadOfflinePressed;
-  final VoidCallback? onCancelOfflineDownloadPressed;
+  final VoidCallback? onOpenMushafList;
 
   const MushafAppBar({
     super.key,
@@ -39,11 +35,7 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.onThemeSelected,
     this.mushafType = MushafType.uthmani,
     this.onSwitchMushafType,
-    this.isOfflineReady,
-    this.isDownloadingOffline = false,
-    this.offlineDownloadProgress = 0.0,
-    this.onDownloadOfflinePressed,
-    this.onCancelOfflineDownloadPressed,
+    this.onOpenMushafList,
   });
 
   @override
@@ -312,10 +304,8 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                         onDeletePressed();
                       } else if (val == "jump") {
                         onJumpPressed();
-                      } else if (val == "download_offline") {
-                        onDownloadOfflinePressed?.call();
-                      } else if (val == "cancel_offline") {
-                        onCancelOfflineDownloadPressed?.call();
+                      } else if (val == "mushaf_list") {
+                        onOpenMushafList?.call();
                       } else if (val.startsWith("theme:") &&
                           onThemeSelected != null) {
                         onThemeSelected!(val.substring("theme:".length));
@@ -414,64 +404,21 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                         ),
                         const PopupMenuDivider(),
                       ],
-                      if (onDownloadOfflinePressed != null) ...[
-                        if (isOfflineReady == true)
-                          PopupMenuItem<String>(
-                            enabled: false,
-                            value: "offline_ready",
-                            child: Row(
-                              children: [
-                                Icon(
-                                  FluentIcons.checkmark_circle_24_filled,
-                                  size: 18,
-                                  color: themeState.primary,
-                                ),
-                                const Gap(10),
-                                const Expanded(
-                                  child: Text("Downloaded for Offline"),
-                                ),
-                              ],
-                            ),
-                          )
-                        else if (isDownloadingOffline)
-                          PopupMenuItem<String>(
-                            value: "cancel_offline",
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.cancel_outlined,
-                                  size: 18,
-                                  color: Colors.red,
-                                ),
-                                const Gap(10),
-                                Expanded(
-                                  child: Text(
-                                    "Downloading (${(offlineDownloadProgress * 100).round()}%) — Cancel",
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          PopupMenuItem<String>(
-                            value: "download_offline",
-                            child: Row(
-                              children: [
-                                Icon(
-                                  FluentIcons.arrow_download_24_regular,
-                                  size: 18,
-                                  color: themeState.primary,
-                                ),
-                                const Gap(10),
-                                const Expanded(
-                                  child: Text("Download All for Offline (~43 MB)"),
-                                ),
-                              ],
-                            ),
+                      if (onOpenMushafList != null)
+                        PopupMenuItem<String>(
+                          value: "mushaf_list",
+                          child: Row(
+                            children: [
+                              Icon(
+                                FluentIcons.library_24_regular,
+                                size: 18,
+                                color: themeState.primary,
+                              ),
+                              const Gap(10),
+                              const Expanded(child: Text("Mushaf Library")),
+                            ],
                           ),
-                      ],
+                        ),
                       PopupMenuItem(
                         value: "delete",
                         child: Row(

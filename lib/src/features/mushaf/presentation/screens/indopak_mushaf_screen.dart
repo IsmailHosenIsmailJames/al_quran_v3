@@ -12,6 +12,7 @@ import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_state.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_download_view.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_app_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_bottom_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_delete_dialog.dart";
@@ -21,7 +22,6 @@ import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ay
 import "package:al_quran_v3/src/features/quran_script_view/presentation/screens/quran_script_view.dart";
 import "package:al_quran_v3/src/features/surah_info/presentation/widgets/surah_info_header_builder.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
-import "package:flutter/foundation.dart";
 import "package:flutter/services.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
@@ -110,13 +110,16 @@ class IndoPakPaperTheme {
   }
 }
 
-/// Native, fast-loading 13-Line Indo-Pak Mushaf reader (847 pages) with
-/// Cloudflare R2 caching, adjacent prefetching, optional offline ZIP download,
-/// pinch/double-tap zoom, and paper/dark mode color inversion.
+/// Main entry point for the offline 13-Line Indo-Pak Mushaf feature (847 pages).
 class IndopakMushafScreen extends StatefulWidget {
   final int? initialPage;
+  final bool autoDownload;
 
-  const IndopakMushafScreen({super.key, this.initialPage});
+  const IndopakMushafScreen({
+    super.key,
+    this.initialPage,
+    this.autoDownload = false,
+  });
 
   @override
   State<IndopakMushafScreen> createState() => _IndopakMushafScreenState();
@@ -146,14 +149,17 @@ class _IndopakMushafScreenState extends State<IndopakMushafScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _cubit.prepareForOpen(initialPage: widget.initialPage);
+        _cubit.prepareForOpen(
+          initialPage: widget.initialPage,
+          autoDownload: widget.autoDownload,
+        );
       }
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final view = _IndoPakMushafReaderBody(initialPage: widget.initialPage);
+    const view = _IndoPakMushafOrchestrator();
     if (_provideLocally) {
       return BlocProvider<IndoPakMushafCubit>.value(
         value: _cubit,
@@ -164,10 +170,60 @@ class _IndopakMushafScreenState extends State<IndopakMushafScreen> {
   }
 }
 
-class _IndoPakMushafReaderBody extends StatefulWidget {
-  final int? initialPage;
+class _IndoPakMushafOrchestrator extends StatelessWidget {
+  const _IndoPakMushafOrchestrator();
 
-  const _IndoPakMushafReaderBody({this.initialPage});
+  @override
+  Widget build(BuildContext context) {
+    final themeState = context.watch<ThemeCubit>().state;
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
+
+    return BlocBuilder<IndoPakMushafCubit, IndoPakMushafState>(
+      buildWhen: (prev, curr) =>
+          prev.isChecking != curr.isChecking ||
+          prev.dataReady != curr.dataReady ||
+          prev.baseDirPath != curr.baseDirPath ||
+          (curr.dataReady && prev.currentPage != curr.currentPage),
+      builder: (context, state) {
+        if (state.isChecking && !state.isDownloading && !state.isExtracting) {
+          return Scaffold(
+            backgroundColor: isDark
+                ? const Color(0xFF121212)
+                : const Color(0xFFFAF9F6),
+            body: Center(
+              child: SizedBox(
+                width: 36,
+                height: 36,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  valueColor: AlwaysStoppedAnimation<Color>(themeState.primary),
+                ),
+              ),
+            ),
+          );
+        }
+
+        if (state.dataReady) {
+          return _IndoPakMushafReaderBody(
+            baseDirPath: state.baseDirPath,
+            initialPage: state.currentPage,
+          );
+        }
+
+        return const MushafDownloadView(initialFocusType: MushafType.indopak);
+      },
+    );
+  }
+}
+
+class _IndoPakMushafReaderBody extends StatefulWidget {
+  final String baseDirPath;
+  final int initialPage;
+
+  const _IndoPakMushafReaderBody({
+    required this.baseDirPath,
+    required this.initialPage,
+  });
 
   @override
   State<_IndoPakMushafReaderBody> createState() =>
@@ -181,13 +237,14 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
   int _currentPage = 1;
   String _themeMode = "auto";
   bool _isPageZoomed = false;
+  bool _isMultiTouch = false;
+  final Set<int> _activePointers = <int>{};
   Timer? _historyDebounceTimer;
 
   @override
   void initState() {
     super.initState();
-    final cubitState = context.read<IndoPakMushafCubit>().state;
-    _currentPage = (widget.initialPage ?? cubitState.currentPage).clamp(
+    _currentPage = widget.initialPage.clamp(
       1,
       IndopakMushafMetadata.totalPages,
     );
@@ -203,6 +260,25 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
       }
     }
     _scheduleHistorySave(_currentPage);
+  }
+
+  @override
+  void didUpdateWidget(covariant _IndoPakMushafReaderBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPage != oldWidget.initialPage) {
+      final safePage = widget.initialPage.clamp(
+        1,
+        IndopakMushafMetadata.totalPages,
+      );
+      if (safePage != _currentPage) {
+        setState(() {
+          _currentPage = safePage;
+          _isPageZoomed = false;
+        });
+        _syncPageControllerTo(safePage);
+        _scheduleHistorySave(safePage);
+      }
+    }
   }
 
   @override
@@ -281,8 +357,20 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
   Future<void> _handleDeleteData() async {
     final confirmed = await showMushafDeleteDialog(context);
     if (confirmed == true && mounted) {
-      await context.read<IndoPakMushafCubit>().deleteOfflineData();
+      await context.read<IndoPakMushafCubit>().deleteMushaf();
     }
+  }
+
+  void _openMushafLibrary() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MushafDownloadView(
+          isStandaloneLibrary: true,
+          currentReaderType: MushafType.indopak,
+        ),
+      ),
+    );
   }
 
   void _switchToScriptView(bool ayahByAyah) {
@@ -323,9 +411,24 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => KfgqpcV4LayoutScreen(initialPage: targetPage),
+        builder: (_) =>
+            KfgqpcV4LayoutScreen(initialPage: targetPage, autoDownload: true),
       ),
     );
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _activePointers.add(event.pointer);
+    if (_activePointers.length >= 2 && !_isMultiTouch) {
+      setState(() => _isMultiTouch = true);
+    }
+  }
+
+  void _handlePointerEnd(int pointer) {
+    _activePointers.remove(pointer);
+    if (_activePointers.length < 2 && _isMultiTouch) {
+      setState(() => _isMultiTouch = false);
+    }
   }
 
   @override
@@ -345,104 +448,48 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
           );
     final cubit = context.read<IndoPakMushafCubit>();
 
-    return MultiBlocListener(
-      listeners: [
-        BlocListener<IndoPakMushafCubit, IndoPakMushafState>(
-          listenWhen: (prev, curr) => prev.currentPage != curr.currentPage,
-          listener: (context, state) {
-            if (state.currentPage != _currentPage) {
-              setState(() {
-                _currentPage = state.currentPage;
-                _isPageZoomed = false;
-              });
-              _syncPageControllerTo(state.currentPage);
-              _scheduleHistorySave(state.currentPage);
-            }
-          },
-        ),
-        BlocListener<IndoPakMushafCubit, IndoPakMushafState>(
-          listenWhen: (prev, curr) =>
-              (!prev.isFullyDownloaded && curr.isFullyDownloaded) ||
-              (!prev.hasOfflineError && curr.hasOfflineError),
-          listener: (context, state) {
-            if (state.isFullyDownloaded) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    "Indo-Pak Mushaf (847 pages) is ready for offline reading.",
-                  ),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            } else if (state.hasOfflineError &&
-                state.offlineErrorMessage.isNotEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(state.offlineDownloadStatus),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            }
-          },
-        ),
-      ],
-      child: BlocBuilder<IndoPakMushafCubit, IndoPakMushafState>(
-        builder: (context, state) {
-          final isUiVisible = state.isUiVisible;
+    return BlocBuilder<IndoPakMushafCubit, IndoPakMushafState>(
+      buildWhen: (prev, curr) => prev.isUiVisible != curr.isUiVisible,
+      builder: (context, state) {
+        final isUiVisible = state.isUiVisible;
 
-          return CallbackShortcuts(
-            bindings: <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.arrowLeft): _nextPage,
-              const SingleActivator(LogicalKeyboardKey.arrowRight): _prevPage,
-            },
-            child: Focus(
-              autofocus: true,
-              child: Scaffold(
-                backgroundColor: paperTheme.paperColor,
-                body: Stack(
-                  children: [
-                    Column(
-                      children: [
-                        MushafAppBar(
-                          currentPage: _currentPage,
-                          isUiVisible: isUiVisible,
-                          onJumpPressed: _openJumpModal,
-                          onDeletePressed: _handleDeleteData,
-                          onToggleFullscreen: cubit.toggleUiVisibility,
-                          onSwitchToScriptView: _switchToScriptView,
-                          currentThemeMode: _themeMode,
-                          onThemeSelected: _onThemeSelected,
-                          mushafType: MushafType.indopak,
-                          onSwitchMushafType: _switchToMushafType,
-                          isOfflineReady: state.isFullyDownloaded,
-                          isDownloadingOffline:
-                              state.isDownloadingOffline ||
-                              state.isExtractingOffline,
-                          offlineDownloadProgress:
-                              state.offlineDownloadProgress,
-                          onDownloadOfflinePressed: kIsWeb
-                              ? null
-                              : cubit.downloadOfflinePackage,
-                          onCancelOfflineDownloadPressed:
-                              cubit.cancelOfflineDownload,
-                        ),
-                        if (isUiVisible &&
-                            (state.isDownloadingOffline ||
-                                state.isExtractingOffline))
-                          _OfflineDownloadBanner(
-                            progress: state.offlineDownloadProgress,
-                            status: state.offlineDownloadStatus,
-                            isExtracting: state.isExtractingOffline,
-                            primaryColor: themeState.primary,
-                            isDark: isDark,
-                            onCancel: cubit.cancelOfflineDownload,
-                          ),
-                        Expanded(
+        return CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.arrowLeft): _nextPage,
+            const SingleActivator(LogicalKeyboardKey.arrowRight): _prevPage,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              backgroundColor: paperTheme.paperColor,
+              body: Stack(
+                children: [
+                  Column(
+                    children: [
+                      MushafAppBar(
+                        currentPage: _currentPage,
+                        isUiVisible: isUiVisible,
+                        onJumpPressed: _openJumpModal,
+                        onDeletePressed: _handleDeleteData,
+                        onToggleFullscreen: cubit.toggleUiVisibility,
+                        onSwitchToScriptView: _switchToScriptView,
+                        currentThemeMode: _themeMode,
+                        onThemeSelected: _onThemeSelected,
+                        mushafType: MushafType.indopak,
+                        onSwitchMushafType: _switchToMushafType,
+                        onOpenMushafList: _openMushafLibrary,
+                      ),
+                      Expanded(
+                        child: Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerDown: _handlePointerDown,
+                          onPointerUp: (e) => _handlePointerEnd(e.pointer),
+                          onPointerCancel: (e) => _handlePointerEnd(e.pointer),
                           child: Directionality(
                             textDirection: TextDirection.rtl,
                             child: PageView.builder(
                               controller: _pageController,
-                              physics: _isPageZoomed
+                              physics: (_isPageZoomed || _isMultiTouch)
                                   ? const NeverScrollableScrollPhysics()
                                   : const PageScrollPhysics(),
                               itemCount: IndopakMushafMetadata.totalPages,
@@ -458,14 +505,12 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
                               itemBuilder: (context, index) {
                                 final pageNumber = index + 1;
                                 return _IndoPakMushafPageTile(
-                                  key: ValueKey(
-                                    "indopak_p_${pageNumber}_${state.cacheRevision}",
-                                  ),
+                                  key: ValueKey("indopak_p_$pageNumber"),
+                                  baseDirPath: widget.baseDirPath,
                                   pageNumber: pageNumber,
+                                  isMultiTouch: _isMultiTouch,
                                   colorFilter: colorFilter,
-                                  paperColor: paperTheme.paperColor,
                                   inkColor: paperTheme.inkColor,
-                                  primaryColor: themeState.primary,
                                   onToggleUi: cubit.toggleUiVisibility,
                                   onZoomStateChanged: (zoomed) {
                                     if (pageNumber == _currentPage &&
@@ -475,224 +520,127 @@ class _IndoPakMushafReaderBodyState extends State<_IndoPakMushafReaderBody> {
                                       });
                                     }
                                   },
-                                  onSwitchToReadingMode: () =>
-                                      _switchToScriptView(false),
+                                  onRedownloadPressed: () async {
+                                    await cubit.deleteMushaf();
+                                    unawaited(cubit.downloadMushaf());
+                                  },
                                 );
                               },
                             ),
                           ),
                         ),
-                        MushafBottomBar(
-                          currentPage: _currentPage,
-                          totalPages: IndopakMushafMetadata.totalPages,
-                          isUiVisible: isUiVisible,
-                          onPageChanged: _goToPage,
-                          onNextPage: _nextPage,
-                          onPrevPage: _prevPage,
-                          onJumpPressed: _openJumpModal,
-                        ),
-                      ],
-                    ),
-                    AnimatedPositioned(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeInOut,
-                      top: isUiVisible
-                          ? -70
-                          : (MediaQuery.paddingOf(context).top + 10),
-                      right: 14,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 200),
-                        opacity: isUiVisible ? 0.0 : 1.0,
-                        child: IgnorePointer(
-                          ignoring: isUiVisible,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: cubit.toggleUiVisibility,
-                              borderRadius: BorderRadius.circular(30),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
+                      ),
+                      MushafBottomBar(
+                        currentPage: _currentPage,
+                        totalPages: IndopakMushafMetadata.totalPages,
+                        isUiVisible: isUiVisible,
+                        onPageChanged: _goToPage,
+                        onNextPage: _nextPage,
+                        onPrevPage: _prevPage,
+                        onJumpPressed: _openJumpModal,
+                      ),
+                    ],
+                  ),
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeInOut,
+                    top: isUiVisible
+                        ? -70
+                        : (MediaQuery.paddingOf(context).top + 10),
+                    right: 14,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: isUiVisible ? 0.0 : 1.0,
+                      child: IgnorePointer(
+                        ignoring: isUiVisible,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: cubit.toggleUiVisibility,
+                            borderRadius: BorderRadius.circular(30),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    (isDark
+                                            ? const Color(0xFF1E1E1E)
+                                            : Colors.white)
+                                        .withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(30),
+                                border: Border.all(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.12)
+                                      : Colors.black.withValues(alpha: 0.08),
                                 ),
-                                decoration: BoxDecoration(
-                                  color:
-                                      (isDark
-                                              ? const Color(0xFF1E1E1E)
-                                              : Colors.white)
-                                          .withValues(alpha: 0.92),
-                                  borderRadius: BorderRadius.circular(30),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.white.withValues(alpha: 0.12)
-                                        : Colors.black.withValues(alpha: 0.08),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.15),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 2),
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.15,
-                                      ),
-                                      blurRadius: 10,
-                                      offset: const Offset(0, 2),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    FluentIcons
+                                        .full_screen_minimize_24_regular,
+                                    size: 16,
+                                    color: themeState.primary,
+                                  ),
+                                  const Gap(5),
+                                  Text(
+                                    l10n.fullscreen,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white
+                                          : Colors.black87,
                                     ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      FluentIcons
-                                          .full_screen_minimize_24_regular,
-                                      size: 16,
-                                      color: themeState.primary,
-                                    ),
-                                    const Gap(5),
-                                    Text(
-                                      l10n.fullscreen,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: isDark
-                                            ? Colors.white
-                                            : Colors.black87,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _OfflineDownloadBanner extends StatelessWidget {
-  final double progress;
-  final String status;
-  final bool isExtracting;
-  final Color primaryColor;
-  final bool isDark;
-  final VoidCallback onCancel;
-
-  const _OfflineDownloadBanner({
-    required this.progress,
-    required this.status,
-    required this.isExtracting,
-    required this.primaryColor,
-    required this.isDark,
-    required this.onCancel,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final pct = (progress * 100).clamp(0, 100).toStringAsFixed(0);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.grey.shade200,
           ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        status.isNotEmpty
-                            ? status
-                            : (isExtracting
-                                  ? "Extracting pages..."
-                                  : "Downloading Indo-Pak Mushaf..."),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : Colors.grey.shade800,
-                        ),
-                      ),
-                    ),
-                    const Gap(8),
-                    Text(
-                      "$pct%",
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.bold,
-                        color: primaryColor,
-                      ),
-                    ),
-                  ],
-                ),
-                const Gap(4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: progress > 0 ? progress : null,
-                    minHeight: 4,
-                    backgroundColor: primaryColor.withValues(alpha: 0.15),
-                    valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!isExtracting) ...[
-            const Gap(6),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close_rounded, size: 18),
-              onPressed: onCancel,
-              tooltip: AppLocalizations.of(context).cancel,
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _IndoPakMushafPageTile extends StatefulWidget {
+  final String baseDirPath;
   final int pageNumber;
+  final bool isMultiTouch;
   final ColorFilter? colorFilter;
-  final Color paperColor;
   final Color inkColor;
-  final Color primaryColor;
   final VoidCallback onToggleUi;
   final ValueChanged<bool> onZoomStateChanged;
-  final VoidCallback onSwitchToReadingMode;
+  final VoidCallback onRedownloadPressed;
 
   const _IndoPakMushafPageTile({
     super.key,
+    required this.baseDirPath,
     required this.pageNumber,
+    required this.isMultiTouch,
     required this.colorFilter,
-    required this.paperColor,
     required this.inkColor,
-    required this.primaryColor,
     required this.onToggleUi,
     required this.onZoomStateChanged,
-    required this.onSwitchToReadingMode,
+    required this.onRedownloadPressed,
   });
 
   @override
@@ -703,18 +651,12 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
   final TransformationController _transformController =
       TransformationController();
   Offset? _doubleTapPosition;
-
-  File? _file;
-  bool _loading = !kIsWeb;
-  bool _hasError = false;
+  bool _isZoomed = false;
 
   @override
   void initState() {
     super.initState();
     _transformController.addListener(_onTransformChanged);
-    if (!kIsWeb) {
-      _loadPage();
-    }
   }
 
   @override
@@ -726,41 +668,16 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
 
   void _onTransformChanged() {
     final scale = _transformController.value.getMaxScaleOnAxis();
-    widget.onZoomStateChanged(scale > 1.02);
-  }
-
-  Future<void> _loadPage() async {
-    setState(() {
-      _loading = true;
-      _hasError = false;
-    });
-
-    try {
-      final cubit = context.read<IndoPakMushafCubit>();
-      final file = await cubit.loadPageFile(widget.pageNumber);
-      if (!mounted) return;
-      if (file != null) {
-        setState(() {
-          _file = file;
-          _loading = false;
-          _hasError = false;
-        });
-      } else {
-        setState(() {
-          _loading = false;
-          _hasError = true;
-        });
-      }
-    } catch (_) {
-      if (!mounted) return;
+    final zoomed = scale > 1.02;
+    if (_isZoomed != zoomed) {
       setState(() {
-        _loading = false;
-        _hasError = true;
+        _isZoomed = zoomed;
       });
     }
+    widget.onZoomStateChanged(zoomed);
   }
 
-  void _handleDoubleTap() {
+  void _handleDoubleTap(Size viewportSize) {
     final scale = _transformController.value.getMaxScaleOnAxis();
     if (scale > 1.05) {
       _transformController.value = Matrix4.identity();
@@ -768,8 +685,10 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
     }
     const double targetScale = 2.2;
     final pos = _doubleTapPosition ?? Offset.zero;
-    final dx = -pos.dx * (targetScale - 1.0);
-    final dy = -pos.dy * (targetScale - 1.0);
+    final minDx = -(targetScale - 1.0) * viewportSize.width;
+    final minDy = -(targetScale - 1.0) * viewportSize.height;
+    final dx = (-pos.dx * (targetScale - 1.0)).clamp(minDx, 0.0);
+    final dy = (-pos.dy * (targetScale - 1.0)).clamp(minDy, 0.0);
     final matrix = Matrix4.identity()
       ..translateByDouble(dx, dy, 0.0, 1.0)
       ..scaleByDouble(targetScale, targetScale, 1.0, 1.0);
@@ -778,66 +697,18 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsWeb && _loading) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.8,
-                valueColor: AlwaysStoppedAnimation<Color>(widget.primaryColor),
-              ),
-            ),
-            const Gap(12),
-            Text(
-              "Page ${widget.pageNumber}",
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: widget.inkColor.withValues(alpha: 0.65),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    final filePath = IndoPakMushafDataSource.pageFilePath(
+      widget.baseDirPath,
+      widget.pageNumber,
+    );
 
-    if (!kIsWeb && (_hasError || _file == null)) {
-      return _buildErrorFallback(context);
-    }
-
-    Widget imageWidget;
-    if (kIsWeb) {
-      imageWidget = Image.network(
-        IndoPakMushafDataSource.pageUrl(widget.pageNumber),
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return Center(
-            child: CircularProgressIndicator(
-              strokeWidth: 2.8,
-              valueColor: AlwaysStoppedAnimation<Color>(widget.primaryColor),
-            ),
-          );
-        },
-        errorBuilder: (context, error, stackTrace) =>
-            _buildErrorFallback(context),
-      );
-    } else {
-      imageWidget = Image.file(
-        _file!,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) =>
-            _buildErrorFallback(context),
-      );
-    }
+    Widget imageWidget = Image.file(
+      File(filePath),
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      gaplessPlayback: true,
+      errorBuilder: (context, error, stackTrace) => _buildMissingFallback(context),
+    );
 
     if (widget.colorFilter != null) {
       imageWidget = ColorFiltered(
@@ -846,28 +717,46 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
       );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onToggleUi,
-      onDoubleTapDown: (details) => _doubleTapPosition = details.localPosition,
-      onDoubleTap: _handleDoubleTap,
-      child: InteractiveViewer(
-        transformationController: _transformController,
-        minScale: 1.0,
-        maxScale: 3.5,
-        panEnabled: true,
-        scaleEnabled: true,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: imageWidget,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onToggleUi,
+          onDoubleTapDown: (details) =>
+              _doubleTapPosition = details.localPosition,
+          onDoubleTap: () => _handleDoubleTap(viewportSize),
+          child: InteractiveViewer(
+            transformationController: _transformController,
+            minScale: 1.0,
+            maxScale: 4.0,
+            panEnabled: _isZoomed || widget.isMultiTouch,
+            scaleEnabled: true,
+            clipBehavior: Clip.hardEdge,
+            onInteractionEnd: (_) {
+              final scale = _transformController.value.getMaxScaleOnAxis();
+              if (scale <= 1.03 && scale != 1.0) {
+                _transformController.value = Matrix4.identity();
+              }
+            },
+            child: SizedBox.expand(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: imageWidget,
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _buildErrorFallback(BuildContext context) {
+  Widget _buildMissingFallback(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Center(
       child: Padding(
@@ -876,13 +765,13 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              FluentIcons.wifi_off_24_regular,
+              FluentIcons.document_error_24_regular,
               size: 48,
               color: widget.inkColor.withValues(alpha: 0.55),
             ),
             const Gap(14),
             Text(
-              "Unable to load page ${widget.pageNumber}",
+              "Page ${widget.pageNumber} file is missing",
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 15,
@@ -892,7 +781,7 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
             ),
             const Gap(6),
             Text(
-              "Check your internet connection or download all pages for offline reading.",
+              "Re-download the offline Indo-Pak Mushaf package to restore all 847 pages.",
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,
@@ -900,26 +789,13 @@ class _IndoPakMushafPageTileState extends State<_IndoPakMushafPageTile> {
               ),
             ),
             const Gap(16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                if (!kIsWeb)
-                  FilledButton.icon(
-                    onPressed: _loadPage,
-                    icon: const Icon(
-                      FluentIcons.arrow_clockwise_24_regular,
-                      size: 18,
-                    ),
-                    label: Text(l10n.retryDownload),
-                  ),
-                OutlinedButton.icon(
-                  onPressed: widget.onSwitchToReadingMode,
-                  icon: const Icon(FluentIcons.book_24_regular, size: 18),
-                  label: const Text("Reading Mode"),
-                ),
-              ],
+            FilledButton.icon(
+              onPressed: widget.onRedownloadPressed,
+              icon: const Icon(
+                FluentIcons.arrow_clockwise_24_regular,
+                size: 18,
+              ),
+              label: Text(l10n.retryDownload),
             ),
           ],
         ),

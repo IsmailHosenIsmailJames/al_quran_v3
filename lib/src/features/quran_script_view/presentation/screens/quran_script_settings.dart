@@ -305,8 +305,14 @@ class QuranScriptSettings extends StatelessWidget {
           context,
           MaterialPageRoute(
             builder: (context) => mushafType == MushafType.indopak
-                ? IndopakMushafScreen(initialPage: targetPage)
-                : KfgqpcV4LayoutScreen(initialPage: targetPage),
+                ? IndopakMushafScreen(
+                    initialPage: targetPage,
+                    autoDownload: true,
+                  )
+                : KfgqpcV4LayoutScreen(
+                    initialPage: targetPage,
+                    autoDownload: true,
+                  ),
           ),
         );
       },

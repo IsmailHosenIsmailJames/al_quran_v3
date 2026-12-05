@@ -38,7 +38,10 @@ class MushafCubit extends Cubit<MushafState> {
     checkStatus();
   }
 
-  Future<void> prepareForOpen({int? initialPage}) async {
+  Future<void> prepareForOpen({
+    int? initialPage,
+    bool autoDownload = false,
+  }) async {
     if (initialPage != null) {
       _pendingInitialPage = initialPage.clamp(1, MushafPageHelper.totalPages);
     }
@@ -56,7 +59,7 @@ class MushafCubit extends Cubit<MushafState> {
       return;
     }
 
-    await checkStatus(initialPage: initialPage);
+    await checkStatus(initialPage: initialPage, autoDownload: autoDownload);
   }
 
   Future<void> syncFromBackground() async {
@@ -179,7 +182,10 @@ class MushafCubit extends Cubit<MushafState> {
     );
   }
 
-  Future<void> checkStatus({int? initialPage}) async {
+  Future<void> checkStatus({
+    int? initialPage,
+    bool autoDownload = false,
+  }) async {
     if (initialPage != null) {
       _pendingInitialPage = initialPage.clamp(1, MushafPageHelper.totalPages);
     }
@@ -232,6 +238,14 @@ class MushafCubit extends Cubit<MushafState> {
           errorMessage: "",
         ),
       );
+
+      if (!isDownloaded &&
+          autoDownload &&
+          !isClosed &&
+          !state.isDownloading &&
+          !state.isExtracting) {
+        unawaited(downloadMushaf());
+      }
     } catch (e) {
       if (isClosed || requestId != _checkRequestId) return;
       emit(

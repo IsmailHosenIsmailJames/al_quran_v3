@@ -34,29 +34,39 @@ Future<void> openQuranReader(
 
   if (preferMushaf) {
     final mushafType = MushafTypePreference.getPreferredMushafType();
-    if (mushafType == MushafType.indopak && context.mounted) {
-      int targetPage = MushafPageHelper.getPageForAyahKey(
-        toScrollKey ?? startKey,
-        MushafType.indopak,
-      );
-      if (initialPage != null &&
-          getIt.isRegistered<IndoPakMushafDataSource>()) {
-        final savedPage = await getIt<IndoPakMushafDataSource>()
-            .getLastReadPage();
-        final savedDetails = IndopakMushafMetadata.getPageDetails(savedPage);
-        final startSurah = int.tryParse(startKey.split(":").first) ?? 1;
-        if (savedDetails.surahNumber == startSurah) {
-          targetPage = savedPage;
+    if (mushafType == MushafType.indopak) {
+      bool isIndoPakDownloaded = false;
+      try {
+        if (getIt.isRegistered<IndoPakMushafDataSource>()) {
+          isIndoPakDownloaded = await getIt<IndoPakMushafDataSource>()
+              .isMushafDownloaded();
         }
+      } catch (_) {}
+
+      if (isIndoPakDownloaded && context.mounted) {
+        int targetPage = MushafPageHelper.getPageForAyahKey(
+          toScrollKey ?? startKey,
+          MushafType.indopak,
+        );
+        if (initialPage != null &&
+            getIt.isRegistered<IndoPakMushafDataSource>()) {
+          final savedPage = await getIt<IndoPakMushafDataSource>()
+              .getLastReadPage();
+          final savedDetails = IndopakMushafMetadata.getPageDetails(savedPage);
+          final startSurah = int.tryParse(startKey.split(":").first) ?? 1;
+          if (savedDetails.surahNumber == startSurah) {
+            targetPage = savedPage;
+          }
+        }
+        if (!context.mounted) return;
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => IndopakMushafScreen(initialPage: targetPage),
+          ),
+        );
+        return;
       }
-      if (!context.mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => IndopakMushafScreen(initialPage: targetPage),
-        ),
-      );
-      return;
     }
 
     if (!kIsWeb && !Platform.isLinux) {

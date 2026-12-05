@@ -31,6 +31,12 @@ class _TafsirViewState extends State<TafsirView>
   late AppLocalizations appLocalizations;
 
   late List<ResourcesModel> tafsirBookList;
+  final FocusNode _focusNode = FocusNode(debugLabel: "TafsirViewFocus");
+  final Map<int, ScrollController> _scrollControllers = {};
+
+  ScrollController _scrollControllerForTab(int index) {
+    return _scrollControllers.putIfAbsent(index, ScrollController.new);
+  }
 
   @override
   void initState() {
@@ -42,12 +48,105 @@ class _TafsirViewState extends State<TafsirView>
     super.initState();
   }
 
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    _tabController.dispose();
+    for (final controller in _scrollControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _scrollActiveTabBy(double delta, {Duration? duration}) {
+    if (tafsirBookList.isEmpty) return;
+    final controller = _scrollControllers[_tabController.index];
+    if (controller == null || !controller.hasClients) return;
+    final target = (controller.offset + delta).clamp(
+      0.0,
+      controller.position.maxScrollExtent,
+    );
+    controller.animateTo(
+      target,
+      duration: duration ?? const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+    );
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final bool hasModifier =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _scrollActiveTabBy(120.0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _scrollActiveTabBy(-120.0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageDown) {
+      _scrollActiveTabBy(
+        MediaQuery.sizeOf(context).height * 0.8,
+        duration: const Duration(milliseconds: 180),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageUp) {
+      _scrollActiveTabBy(
+        -MediaQuery.sizeOf(context).height * 0.8,
+        duration: const Duration(milliseconds: 180),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space && !hasModifier) {
+      final step = MediaQuery.sizeOf(context).height * 0.8;
+      _scrollActiveTabBy(
+        HardwareKeyboard.instance.isShiftPressed ? -step : step,
+        duration: const Duration(milliseconds: 180),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.home && !hasModifier) {
+      final controller = _scrollControllers[_tabController.index];
+      if (controller != null && controller.hasClients) {
+        controller.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.end && !hasModifier) {
+      final controller = _scrollControllers[_tabController.index];
+      if (controller != null && controller.hasClients) {
+        controller.animateTo(
+          controller.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   late TabController _tabController;
 
   @override
   Widget build(BuildContext context) {
     appLocalizations = AppLocalizations.of(context);
-    return Scaffold(
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
         title: Text(
@@ -216,14 +315,18 @@ class _TafsirViewState extends State<TafsirView>
           ? TabBarView(
               controller: _tabController,
               children: List<Widget>.generate(tafsirBookList.length, (index) {
-                return tafsirWidget(tafsirBookList[index]);
+                return tafsirWidget(tafsirBookList[index], index);
               }),
             )
           : Center(child: Text(appLocalizations.selectTafsirBook)),
+      ),
     );
   }
 
-  FutureBuilder<TafsirOfAyah?> tafsirWidget(ResourcesModel tafsirModel) {
+  FutureBuilder<TafsirOfAyah?> tafsirWidget(
+    ResourcesModel tafsirModel,
+    int tabIndex,
+  ) {
     return FutureBuilder(
       future: QuranTafsirFunction.getTafsirForBook(tafsirModel, widget.ayahKey),
       builder: (context, snapshot) {
@@ -298,6 +401,7 @@ class _TafsirViewState extends State<TafsirView>
                 ],
               )
             : SingleChildScrollView(
+                controller: _scrollControllerForTab(tabIndex),
                 padding: const EdgeInsets.only(
                   top: 12,
                   left: 12,

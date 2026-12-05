@@ -326,6 +326,32 @@ void main() {
         bg.dispose();
       },
     );
+
+    test(
+      "MushafCubit prepareForOpen with autoDownload triggers download and lands on initialPage",
+      () async {
+        final gateRepo = _CancellableMushafRepository()..downloaded = false;
+        final cubit = MushafCubit(
+          checkDownloadedUseCase: CheckMushafDownloadedUseCase(gateRepo),
+          downloadUseCase: DownloadMushafUseCase(gateRepo),
+          deleteUseCase: DeleteMushafUseCase(gateRepo),
+          getLastPageUseCase: GetMushafLastPageUseCase(gateRepo),
+          saveLastPageUseCase: SaveMushafLastPageUseCase(gateRepo),
+          getBasePathUseCase: GetMushafBasePathUseCase(gateRepo),
+        );
+
+        await cubit.prepareForOpen(initialPage: 42, autoDownload: true);
+        expect(cubit.state.isDownloading, isTrue);
+
+        gateRepo.downloadGate.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        expect(cubit.state.isDownloading, isFalse);
+        expect(cubit.state.dataReady, isTrue);
+        expect(cubit.state.currentPage, equals(42));
+        await cubit.close();
+      },
+    );
   });
 
   group("QuranQuickActionsBar Mushaf progress sync", () {

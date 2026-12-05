@@ -43,11 +43,10 @@ class QuranQuickActionsBar extends StatelessWidget {
         (mushafState.isDownloading || mushafState.isExtracting);
     final bool isIndoPakDownloading =
         indoPakState != null &&
-        (indoPakState.isDownloadingOffline ||
-            indoPakState.isExtractingOffline);
+        (indoPakState.isDownloading || indoPakState.isExtracting);
     final double? activeProgress = isUthmaniDownloading
         ? mushafState.downloadProgress
-        : (isIndoPakDownloading ? indoPakState.offlineDownloadProgress : null);
+        : (isIndoPakDownloading ? indoPakState.downloadProgress : null);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),

@@ -15,6 +15,7 @@ import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_download_view.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_app_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_bottom_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_delete_dialog.dart";
@@ -350,6 +351,18 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     );
   }
 
+  void _openMushafLibrary() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MushafDownloadView(
+          isStandaloneLibrary: true,
+          currentReaderType: MushafType.uthmani,
+        ),
+      ),
+    );
+  }
+
   void _switchToMushafType(MushafType type) {
     if (type == MushafType.uthmani) return;
     MushafTypePreference.setPreferredMushafType(type);
@@ -361,7 +374,8 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => IndopakMushafScreen(initialPage: targetPage),
+        builder: (_) =>
+            IndopakMushafScreen(initialPage: targetPage, autoDownload: true),
       ),
     );
   }
@@ -436,6 +450,7 @@ class _MushafReaderViewState extends State<MushafReaderView> {
           onSwitchToScriptView: _switchToScriptView,
           mushafType: MushafType.uthmani,
           onSwitchMushafType: _switchToMushafType,
+          onOpenMushafList: _openMushafLibrary,
         ),
         body: Center(
           child: Padding(
@@ -516,6 +531,7 @@ class _MushafReaderViewState extends State<MushafReaderView> {
                         onThemeSelected: _onThemeSelected,
                         mushafType: MushafType.uthmani,
                         onSwitchMushafType: _switchToMushafType,
+                        onOpenMushafList: _openMushafLibrary,
                       ),
                       Expanded(
                         child: !_isHtmlSynced
