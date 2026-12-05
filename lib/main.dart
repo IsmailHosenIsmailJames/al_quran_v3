@@ -9,6 +9,7 @@ import "package:al_quran_v3/src/core/di/injection.dart";
 import "package:al_quran_v3/src/core/services/background_download_service.dart";
 import "package:al_quran_v3/src/features/audio/presentation/screens/audio_download_screen.dart";
 import "package:al_quran_v3/src/features/auth/presentation/cubit/auth_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/setup/data/datasources/setup_local_datasource.dart";
@@ -464,6 +465,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         BlocProvider(create: (context) => getIt<QuranHistoryCubit>()),
         BlocProvider(create: (context) => getIt<AudioDownloadCubit>()),
         BlocProvider(create: (context) => getIt<MushafCubit>()),
+        BlocProvider(create: (context) => getIt<IndoPakMushafCubit>()),
         BlocProvider(create: (context) => getIt<DownloadCubit>()),
         BlocProvider(create: (context) => getIt<AudioLoopCubit>()),
         BlocProvider(create: (context) => getIt<AyahToHighlight>()),

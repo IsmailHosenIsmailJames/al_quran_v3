@@ -1,7 +1,9 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_feature_card.dart";
 import "package:cached_network_image/cached_network_image.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
@@ -78,6 +80,8 @@ class MushafDownloadView extends StatelessWidget {
 
                 // Download / Progress Action Section
                 _buildDownloadSection(context, state, isDark, themeState, l10n),
+                const Gap(16),
+                _buildIndoPakAlternativeCard(context, isDark, themeState, l10n),
                 const Gap(24),
               ],
             ),
@@ -452,6 +456,86 @@ class MushafDownloadView extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIndoPakAlternativeCard(
+    BuildContext context,
+    bool isDark,
+    dynamic themeState,
+    AppLocalizations l10n,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: themeState.primary.withValues(alpha: isDark ? 0.1 : 0.05),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: themeState.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: themeState.primary.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              FluentIcons.book_open_24_filled,
+              size: 22,
+              color: themeState.primary,
+            ),
+          ),
+          const Gap(12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "${l10n.mushaf} (${l10n.quranScriptIndopak})",
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.grey.shade900,
+                  ),
+                ),
+                const Gap(2),
+                Text(
+                  "13-Line Taj Company • 847 pages • Instant view without full upfront download",
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Gap(8),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: themeState.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () {
+              MushafTypePreference.setPreferredMushafType(MushafType.indopak);
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const IndopakMushafScreen()),
+              );
+            },
+            child: const Text(
+              "Open",
+              style: TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
         ],

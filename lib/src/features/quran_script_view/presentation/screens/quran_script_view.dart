@@ -9,6 +9,9 @@ import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/widgets/audio_controller_ui.dart";
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/get_translation_with_word_by_word.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/navigation_info_model.dart";
@@ -723,7 +726,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
             ),
             QuranReaderViewModeButton(
               themeState: themeState,
-              onOpenMushaf: () => _openInMushaf(context),
+              onOpenMushaf: (type) => _openInMushaf(context, type),
             ),
             QuranReaderSettingsButton(
               themeState: themeState,
@@ -982,7 +985,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     );
   }
 
-  int _getCurrentMushafPage(BuildContext context) {
+  String _getCurrentAyahKey(BuildContext context) {
     final dropdownKey = context
         .read<AyahByAyahInScrollInfoCubit>()
         .state
@@ -995,16 +998,23 @@ class _QuranScriptViewState extends State<QuranScriptView> {
         candidateKey = dropdownKey.first;
       }
     }
-    candidateKey ??= widget.toScrollKey ?? widget.startKey;
-    return getPageNumber(candidateKey) ?? 1;
+    return candidateKey ?? widget.toScrollKey ?? widget.startKey;
   }
 
-  void _openInMushaf(BuildContext context) {
-    final page = _getCurrentMushafPage(context);
+  int _getCurrentMushafPage(BuildContext context) {
+    return getPageNumber(_getCurrentAyahKey(context)) ?? 1;
+  }
+
+  void _openInMushaf(BuildContext context, MushafType type) {
+    MushafTypePreference.setPreferredMushafType(type);
+    final ayahKey = _getCurrentAyahKey(context);
+    final page = MushafPageHelper.getPageForAyahKey(ayahKey, type);
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => KfgqpcV4LayoutScreen(initialPage: page),
+        builder: (context) => type == MushafType.indopak
+            ? IndopakMushafScreen(initialPage: page)
+            : KfgqpcV4LayoutScreen(initialPage: page),
       ),
     );
   }

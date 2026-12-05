@@ -2,6 +2,7 @@ import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/utils/number_localization.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:material_ui/material_ui.dart";
@@ -13,6 +14,7 @@ Future<void> showMushafJumpModal({
   required BuildContext context,
   required int currentPage,
   required ValueChanged<int> onPageSelected,
+  MushafType mushafType = MushafType.uthmani,
 }) async {
   final width = MediaQuery.of(context).size.width;
   final height = MediaQuery.of(context).size.height;
@@ -39,6 +41,7 @@ Future<void> showMushafJumpModal({
             child: _MushafJumpModalContent(
               currentPage: currentPage,
               onPageSelected: onPageSelected,
+              mushafType: mushafType,
             ),
           ),
         );
@@ -60,6 +63,7 @@ Future<void> showMushafJumpModal({
           child: _MushafJumpModalContent(
             currentPage: currentPage,
             onPageSelected: onPageSelected,
+            mushafType: mushafType,
           ),
         );
       },
@@ -70,10 +74,12 @@ Future<void> showMushafJumpModal({
 class _MushafJumpModalContent extends StatefulWidget {
   final int currentPage;
   final ValueChanged<int> onPageSelected;
+  final MushafType mushafType;
 
   const _MushafJumpModalContent({
     required this.currentPage,
     required this.onPageSelected,
+    required this.mushafType,
   });
 
   @override
@@ -91,13 +97,15 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
   List<MushafSurahItem> _filteredSurahs = [];
   List<MushafJuzItem> _allJuzs = [];
 
+  int get _totalPages => MushafPageHelper.totalPagesFor(widget.mushafType);
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _allSurahs = MushafPageHelper.getAllSurahs();
+    _allSurahs = MushafPageHelper.getAllSurahsFor(widget.mushafType);
     _filteredSurahs = _allSurahs;
-    _allJuzs = MushafPageHelper.getAllJuzs();
+    _allJuzs = MushafPageHelper.getAllJuzsFor(widget.mushafType);
 
     _pageInputController.text = widget.currentPage.toString();
 
@@ -131,7 +139,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
   }
 
   void _selectAndClose(int page) {
-    if (page < 1 || page > MushafPageHelper.totalPages) return;
+    if (page < 1 || page > _totalPages) return;
     widget.onPageSelected(page);
     Navigator.pop(context);
   }
@@ -251,9 +259,9 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
                       letterSpacing: 2,
                       color: isDark ? Colors.white : Colors.black87,
                     ),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       border: InputBorder.none,
-                      hintText: "1 - 604",
+                      hintText: "1 - $_totalPages",
                     ),
                   ),
                 ),
@@ -262,7 +270,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
                   color: themeState.primary,
                   onPressed: () {
                     final curr = int.tryParse(_pageInputController.text) ?? 1;
-                    if (curr < MushafPageHelper.totalPages) {
+                    if (curr < _totalPages) {
                       _pageInputController.text = (curr + 1).toString();
                     }
                   },
@@ -283,9 +291,7 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
             ),
             onPressed: () {
               final page = int.tryParse(_pageInputController.text);
-              if (page != null &&
-                  page >= 1 &&
-                  page <= MushafPageHelper.totalPages) {
+              if (page != null && page >= 1 && page <= _totalPages) {
                 _selectAndClose(page);
               } else {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -314,48 +320,63 @@ class _MushafJumpModalContentState extends State<_MushafJumpModalContent>
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: [
-              _quickPageChip(
-                1,
-                "${l10n.page} 1 (Al-Fatihah)",
-                themeState,
-                isDark,
-              ),
-              _quickPageChip(
-                2,
-                "${l10n.page} 2 (Al-Baqarah)",
-                themeState,
-                isDark,
-              ),
-              _quickPageChip(
-                293,
-                "${l10n.page} 293 (Al-Kahf)",
-                themeState,
-                isDark,
-              ),
-              _quickPageChip(
-                440,
-                "${l10n.page} 440 (Ya-Sin)",
-                themeState,
-                isDark,
-              ),
-              _quickPageChip(
-                582,
-                "${l10n.page} 582 (${l10n.juz} 30)",
-                themeState,
-                isDark,
-              ),
-              _quickPageChip(
-                604,
-                "${l10n.page} 604 (An-Nas)",
-                themeState,
-                isDark,
-              ),
-            ],
+            children: _buildQuickPageChips(themeState, isDark, l10n),
           ),
         ],
       ),
     );
+  }
+
+  List<Widget> _buildQuickPageChips(
+    dynamic themeState,
+    bool isDark,
+    AppLocalizations l10n,
+  ) {
+    final pFatihah = _allSurahs[0].startPage;
+    final pBaqarah = _allSurahs[1].startPage;
+    final pKahf = _allSurahs[17].startPage;
+    final pYasin = _allSurahs[35].startPage;
+    final pJuz30 = _allJuzs[29].startPage;
+    final pNas = _allSurahs[113].startPage;
+
+    return [
+      _quickPageChip(
+        pFatihah,
+        "${l10n.page} $pFatihah (Al-Fatihah)",
+        themeState,
+        isDark,
+      ),
+      _quickPageChip(
+        pBaqarah,
+        "${l10n.page} $pBaqarah (Al-Baqarah)",
+        themeState,
+        isDark,
+      ),
+      _quickPageChip(
+        pKahf,
+        "${l10n.page} $pKahf (Al-Kahf)",
+        themeState,
+        isDark,
+      ),
+      _quickPageChip(
+        pYasin,
+        "${l10n.page} $pYasin (Ya-Sin)",
+        themeState,
+        isDark,
+      ),
+      _quickPageChip(
+        pJuz30,
+        "${l10n.page} $pJuz30 (${l10n.juz} 30)",
+        themeState,
+        isDark,
+      ),
+      _quickPageChip(
+        pNas,
+        "${l10n.page} $pNas (An-Nas)",
+        themeState,
+        isDark,
+      ),
+    ];
   }
 
   Widget _quickPageChip(

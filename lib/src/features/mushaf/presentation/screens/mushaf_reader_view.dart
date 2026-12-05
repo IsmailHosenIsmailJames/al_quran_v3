@@ -10,9 +10,11 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_local_datasource.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_app_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_bottom_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_delete_dialog.dart";
@@ -343,7 +345,24 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     showMushafJumpModal(
       context: context,
       currentPage: _currentPage,
+      mushafType: MushafType.uthmani,
       onPageSelected: _goToPage,
+    );
+  }
+
+  void _switchToMushafType(MushafType type) {
+    if (type == MushafType.uthmani) return;
+    MushafTypePreference.setPreferredMushafType(type);
+    final targetPage = MushafPageHelper.convertPageBetweenTypes(
+      _currentPage,
+      from: MushafType.uthmani,
+      to: type,
+    );
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => IndopakMushafScreen(initialPage: targetPage),
+      ),
     );
   }
 
@@ -415,6 +434,8 @@ class _MushafReaderViewState extends State<MushafReaderView> {
           onDeletePressed: _handleDeleteData,
           onToggleFullscreen: () {},
           onSwitchToScriptView: _switchToScriptView,
+          mushafType: MushafType.uthmani,
+          onSwitchMushafType: _switchToMushafType,
         ),
         body: Center(
           child: Padding(
@@ -437,10 +458,27 @@ class _MushafReaderViewState extends State<MushafReaderView> {
                   ),
                 ),
                 const Gap(16),
-                FilledButton.icon(
-                  onPressed: () => _switchToScriptView(false),
-                  icon: const Icon(FluentIcons.book_24_regular, size: 18),
-                  label: const Text("Open Reading Mode"),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () => _switchToMushafType(MushafType.indopak),
+                      icon: const Icon(
+                        FluentIcons.book_open_24_filled,
+                        size: 18,
+                      ),
+                      label: Text(
+                        "${l10n.mushaf} (${l10n.quranScriptIndopak} • 13-Line)",
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _switchToScriptView(false),
+                      icon: const Icon(FluentIcons.book_24_regular, size: 18),
+                      label: const Text("Open Reading Mode"),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -476,6 +514,8 @@ class _MushafReaderViewState extends State<MushafReaderView> {
                         onSwitchToScriptView: _switchToScriptView,
                         currentThemeMode: _themeMode,
                         onThemeSelected: _onThemeSelected,
+                        mushafType: MushafType.uthmani,
+                        onSwitchMushafType: _switchToMushafType,
                       ),
                       Expanded(
                         child: !_isHtmlSynced
