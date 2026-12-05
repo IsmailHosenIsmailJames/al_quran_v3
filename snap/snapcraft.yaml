@@ -1,18 +1,61 @@
-name: al-quran-v3
-base: core22
-version: '0.0.1'
-summary: Al Quran App
+name: al-quran-tafsir-audio-prayer
+title: Al Quran Tafsir, Audio & Prayer
+base: core24
+adopt-info: al-quran-tafsir-audio-prayer
+summary: Read the Holy Quran with tafsir, audio, and prayer times
 description: |
-  A feature-rich Quran app for all platforms.
+  Al Quran Tafsir, Audio & Prayer is a comprehensive companion for reading the
+  Holy Quran, listening to recitations, and tracking daily prayer times.
+
+  Features:
+  - Multiple Quran scripts including Uthmani, Indopak, and Tajweed color coding
+  - Offline translations, tafsirs, and word-by-word analysis across dozens of languages
+  - Synchronized ayah and word-by-word audio recitation with sleep timer
+  - Global prayer time calculations, Qibla direction, and daily reading plans
+  - Notes, collections, and pinned ayahs
+
+license: Proprietary
+website: https://alquranwithaudio.web.app
+source-code: https://github.com/IsmailHosenIsmailJames/al_quran_v3
+issues: https://github.com/IsmailHosenIsmailJames/al_quran_v3/issues
+icon: snap/gui/Quran_Logo_v3.png
 
 grade: stable
 confinement: strict
 
-parts:
-  al-quran-v3:
-    plugin: flutter
-    source: .
+platforms:
+  amd64:
 
 apps:
-  al-quran-v3:
-    command: al_quran_v3
+  al-quran-tafsir-audio-prayer:
+    command: usr/share/al-quran-tafsir-audio-prayer/al_quran_v3
+    desktop: snap/gui/al-quran-tafsir-audio-prayer.desktop
+    extensions: [gnome]
+    plugs:
+      - network
+      - audio-playback
+      - opengl
+      - home
+    environment:
+      LD_LIBRARY_PATH: "$SNAP/usr/share/al-quran-tafsir-audio-prayer/lib:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET:$LD_LIBRARY_PATH"
+
+parts:
+  al-quran-tafsir-audio-prayer:
+    plugin: nil
+    source: .
+    override-pull: |
+      craftctl default
+      RAW_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$CRAFT_PART_SRC/pubspec.yaml" | head -n1)"
+      craftctl set version="${RAW_VERSION:-1.0.0}"
+    override-build: |
+      BUNDLE_DIR="$CRAFT_PART_SRC/build/linux/x64/release/bundle"
+      if [ ! -x "$BUNDLE_DIR/al_quran_v3" ]; then
+        echo "Error: $BUNDLE_DIR/al_quran_v3 not found. Run 'flutter build linux --release' first." >&2
+        exit 1
+      fi
+      mkdir -p "$CRAFT_PART_INSTALL/usr/share/al-quran-tafsir-audio-prayer"
+      cp -a "$BUNDLE_DIR/." "$CRAFT_PART_INSTALL/usr/share/al-quran-tafsir-audio-prayer/"
+      chmod 0755 "$CRAFT_PART_INSTALL/usr/share/al-quran-tafsir-audio-prayer/al_quran_v3"
+    stage-packages:
+      - libmpv2
+      - libsecret-1-0

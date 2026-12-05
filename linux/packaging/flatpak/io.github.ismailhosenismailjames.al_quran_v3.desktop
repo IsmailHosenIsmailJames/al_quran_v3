@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Al Quran
+Name=Al Quran Tafsir, Audio & Prayer
 GenericName=Holy Quran & Prayer Companion
 Comment=Read the Holy Quran with tafsir, word-by-word translations, audio recitation, and prayer times
 Exec=al_quran_v3 %U

@@ -163,7 +163,7 @@ jobs:
           path: dist/web/*
 
   build_linux:
-    name: Linux (tar.gz, .deb, .rpm, AppImage)
+    name: Linux (tar.gz, .deb, .rpm, AppImage, Snap)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -211,6 +211,27 @@ jobs:
         env:
           DOWNLOAD_APPIMAGETOOL: "1"
         run: bash .github/scripts/package_linux.sh
+
+      - name: Build Snap package (.snap)
+        id: build_snap
+        uses: snapcore/action-build@v1
+
+      - name: Stage Snap artifact in dist/linux
+        run: |
+          cp "${{ steps.build_snap.outputs.snap }}" dist/linux/
+          ls -lh dist/linux
+
+      - name: Publish Snap to Snap Store
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        if: >-
+          env.SNAPCRAFT_STORE_CREDENTIALS != '' &&
+          ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+           (github.event_name == 'workflow_dispatch' && inputs.create_release == true))
+        uses: snapcore/action-publish@v1
+        with:
+          snap: ${{ steps.build_snap.outputs.snap }}
+          release: stable
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4

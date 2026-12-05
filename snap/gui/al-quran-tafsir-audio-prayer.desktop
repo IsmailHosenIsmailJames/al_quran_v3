@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Al Quran Tafsir, Audio & Prayer
+GenericName=Holy Quran & Prayer Companion
+Comment=Read the Holy Quran with tafsir, word-by-word translations, audio recitation, and prayer times
+Exec=al-quran-tafsir-audio-prayer %U
+Icon=${SNAP}/meta/gui/Quran_Logo_v3.png
+Terminal=false
+Categories=Education;Literature;
+Keywords=Quran;Tafsir;Prayer;Islam;Audio;
+StartupNotify=true
+StartupWMClass=io.github.ismailhosenismailjames.al_quran_v3

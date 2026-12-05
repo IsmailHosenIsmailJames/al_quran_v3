@@ -3,13 +3,13 @@
   <id>io.github.ismailhosenismailjames.al_quran_v3</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-proprietary=https://github.com/IsmailHosenIsmailJames/al_quran_v3/blob/main/LICENSE</project_license>
-  <name>Al Quran</name>
+  <name>Al Quran Tafsir, Audio &amp; Prayer</name>
   <summary>Read the Holy Quran with tafsir, audio, and prayer times</summary>
 
   <description>
     <p>
-      Al Quran is a comprehensive companion for reading the Holy Quran, listening to recitations,
-      and tracking daily prayer times.
+      Al Quran Tafsir, Audio &amp; Prayer is a comprehensive companion for reading the Holy Quran,
+      listening to recitations, and tracking daily prayer times.
     </p>
     <ul>
       <li>Multiple Quran scripts including Uthmani, Indopak, and Tajweed color coding</li>
