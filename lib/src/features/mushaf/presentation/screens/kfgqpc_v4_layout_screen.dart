@@ -1,5 +1,6 @@
 import "package:al_quran_v3/src/core/di/injection.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_download_view.dart";
@@ -10,8 +11,13 @@ import "package:material_ui/material_ui.dart";
 /// Main entry point for the KFGQPC V4 Mushaf feature.
 class KfgqpcV4LayoutScreen extends StatefulWidget {
   final int? initialPage;
+  final bool autoDownload;
 
-  const KfgqpcV4LayoutScreen({super.key, this.initialPage});
+  const KfgqpcV4LayoutScreen({
+    super.key,
+    this.initialPage,
+    this.autoDownload = false,
+  });
 
   @override
   State<KfgqpcV4LayoutScreen> createState() => _KfgqpcV4LayoutScreenState();
@@ -41,7 +47,10 @@ class _KfgqpcV4LayoutScreenState extends State<KfgqpcV4LayoutScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _cubit.prepareForOpen(initialPage: widget.initialPage);
+        _cubit.prepareForOpen(
+          initialPage: widget.initialPage,
+          autoDownload: widget.autoDownload,
+        );
       }
     });
   }
@@ -102,7 +111,7 @@ class _MushafViewOrchestrator extends StatelessWidget {
           );
         }
 
-        return const MushafDownloadView();
+        return const MushafDownloadView(initialFocusType: MushafType.uthmani);
       },
     );
   }

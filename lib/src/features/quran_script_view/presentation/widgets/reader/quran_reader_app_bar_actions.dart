@@ -2,6 +2,7 @@ import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/utils/number_localization.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_state.dart";
@@ -13,7 +14,7 @@ import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
 
-enum ReaderViewMode { ayahByAyah, readingMode, mushaf }
+enum ReaderViewMode { ayahByAyah, readingMode, uthmaniMushaf, indopakMushaf }
 
 class QuranReaderAppBarTitle extends StatelessWidget {
   const QuranReaderAppBarTitle({super.key});
@@ -173,7 +174,7 @@ class QuranReaderAyahDropdown extends StatelessWidget {
 
 class QuranReaderViewModeButton extends StatelessWidget {
   final ThemeState themeState;
-  final VoidCallback onOpenMushaf;
+  final ValueChanged<MushafType> onOpenMushaf;
 
   const QuranReaderViewModeButton({
     super.key,
@@ -214,9 +215,13 @@ class QuranReaderViewModeButton extends StatelessWidget {
                 cubit.setPreferMushafView(false);
                 if (state.isAyahByAyah) cubit.setData(isAyahByAyah: false);
                 break;
-              case ReaderViewMode.mushaf:
+              case ReaderViewMode.uthmaniMushaf:
                 cubit.setPreferMushafView(true);
-                onOpenMushaf();
+                onOpenMushaf(MushafType.uthmani);
+                break;
+              case ReaderViewMode.indopakMushaf:
+                cubit.setPreferMushafView(true);
+                onOpenMushaf(MushafType.indopak);
                 break;
             }
           },
@@ -235,8 +240,9 @@ class QuranReaderViewModeButton extends StatelessWidget {
               selected: !state.isAyahByAyah,
               primary: themeState.primary,
             ),
+            const PopupMenuDivider(),
             PopupMenuItem<ReaderViewMode>(
-              value: ReaderViewMode.mushaf,
+              value: ReaderViewMode.uthmaniMushaf,
               child: Row(
                 children: [
                   Icon(
@@ -247,7 +253,27 @@ class QuranReaderViewModeButton extends StatelessWidget {
                   const Gap(10),
                   Expanded(
                     child: Text(
-                      "${l10n.mushaf} (15-Line)",
+                      "${l10n.mushaf} (${l10n.quranScriptUthmani} • 15-Line)",
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Icon(Icons.open_in_new_rounded, size: 15),
+                ],
+              ),
+            ),
+            PopupMenuItem<ReaderViewMode>(
+              value: ReaderViewMode.indopakMushaf,
+              child: Row(
+                children: [
+                  Icon(
+                    FluentIcons.book_open_24_filled,
+                    size: 18,
+                    color: themeState.primary,
+                  ),
+                  const Gap(10),
+                  Expanded(
+                    child: Text(
+                      "${l10n.mushaf} (${l10n.quranScriptIndopak} • 13-Line)",
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),

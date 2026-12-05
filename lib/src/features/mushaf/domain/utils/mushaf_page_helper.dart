@@ -2,6 +2,10 @@ import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.
 import "package:al_quran_v3/src/core/resources/quran_resources/meta/meta_data_juz.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meta/meta_data_surah.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/quran_pages_info.dart";
+import "package:al_quran_v3/src/core/utils/basic_functions.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/utils/indopak_mushaf_metadata.dart";
+import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 
 /// Data model representing Surah navigation info in the Mushaf.
 class MushafSurahItem {
@@ -255,5 +259,63 @@ class MushafPageHelper {
     }
 
     return result;
+  }
+
+  /// Total pages for the given [type] (604 for Uthmani, 847 for Indo-Pak).
+  static int totalPagesFor(MushafType type) {
+    return type == MushafType.indopak
+        ? IndopakMushafMetadata.totalPages
+        : totalPages;
+  }
+
+  /// Juz number (1..30) for [page] in the given [type].
+  static int getJuzForPageFor(int page, MushafType type) {
+    return type == MushafType.indopak
+        ? IndopakMushafMetadata.getJuzForPage(page)
+        : getJuzForPage(page);
+  }
+
+  /// Page details for [page] in the given [type].
+  static MushafPageDetails getPageDetailsFor(int page, MushafType type) {
+    return type == MushafType.indopak
+        ? IndopakMushafMetadata.getPageDetails(page)
+        : getPageDetails(page);
+  }
+
+  /// All 114 Surahs with start/end pages for [type].
+  static List<MushafSurahItem> getAllSurahsFor(MushafType type) {
+    return type == MushafType.indopak
+        ? IndopakMushafMetadata.getAllSurahs()
+        : getAllSurahs();
+  }
+
+  /// All 30 Juzs with start pages for [type].
+  static List<MushafJuzItem> getAllJuzsFor(MushafType type) {
+    return type == MushafType.indopak
+        ? IndopakMushafMetadata.getAllJuzs()
+        : getAllJuzs();
+  }
+
+  /// Resolves the page number for [ayahKey] (`surah:ayah`) in [type].
+  static int getPageForAyahKey(String ayahKey, MushafType type) {
+    if (type == MushafType.indopak) {
+      return IndopakMushafMetadata.getPageForAyahKey(ayahKey);
+    }
+    return (getPageNumber(ayahKey) ?? 1).clamp(1, totalPages);
+  }
+
+  /// Maps a page in [from] Mushaf layout to the closest equivalent page in [to].
+  static int convertPageBetweenTypes(
+    int page, {
+    required MushafType from,
+    required MushafType to,
+  }) {
+    if (from == to) return page.clamp(1, totalPagesFor(to));
+    final details = getPageDetailsFor(page, from);
+    final String ayahKey = from == MushafType.uthmani
+        ? (convertAyahNumberToKey(details.startAyah) ??
+              "${details.surahNumber}:1")
+        : "${details.surahNumber}:${details.startAyah}";
+    return getPageForAyahKey(ayahKey, to);
   }
 }

@@ -10,6 +10,7 @@ import "package:material_ui/material_ui.dart";
 /// Floating bottom navigation bar for the Mushaf reader view.
 class MushafBottomBar extends StatefulWidget {
   final int currentPage;
+  final int totalPages;
   final bool isUiVisible;
   final ValueChanged<int> onPageChanged;
   final VoidCallback onNextPage;
@@ -19,6 +20,7 @@ class MushafBottomBar extends StatefulWidget {
   const MushafBottomBar({
     super.key,
     required this.currentPage,
+    this.totalPages = MushafPageHelper.totalPages,
     required this.isUiVisible,
     required this.onPageChanged,
     required this.onNextPage,
@@ -56,7 +58,7 @@ class _MushafBottomBarState extends State<MushafBottomBar> {
     final l10n = AppLocalizations.of(context);
     final int displayedPage = (_draggingPage ?? widget.currentPage).clamp(
       1,
-      MushafPageHelper.totalPages,
+      widget.totalPages,
     );
 
     return AnimatedCrossFade(
@@ -91,7 +93,7 @@ class _MushafBottomBarState extends State<MushafBottomBar> {
               Row(
                 children: [
                   Text(
-                    _localizedOrAscii(context, MushafPageHelper.totalPages),
+                    _localizedOrAscii(context, widget.totalPages),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -121,7 +123,7 @@ class _MushafBottomBarState extends State<MushafBottomBar> {
                         child: Slider(
                           value: displayedPage.toDouble(),
                           min: 1.0,
-                          max: MushafPageHelper.totalPages.toDouble(),
+                          max: widget.totalPages.toDouble(),
                           onChanged: (val) {
                             setState(() {
                               _draggingPage = val.round();
@@ -172,8 +174,7 @@ class _MushafBottomBarState extends State<MushafBottomBar> {
                               : Colors.grey.shade300,
                         ),
                       ),
-                      onPressed:
-                          widget.currentPage < MushafPageHelper.totalPages
+                      onPressed: widget.currentPage < widget.totalPages
                           ? widget.onNextPage
                           : null,
                       icon: const Icon(

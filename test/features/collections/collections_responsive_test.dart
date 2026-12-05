@@ -408,5 +408,84 @@ void main() {
       );
       expect(hasPopupConstraint, isTrue);
     });
+
+    testWidgets("showAddNotePopup can be dismissed via Close and Cancel buttons", (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        createTestWidget(
+          child: Builder(
+            builder: (context) {
+              return ElevatedButton(
+                onPressed: () => showAddNotePopup(context, "1:1"),
+                child: const Text("Open Add Note"),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open and close via Cancel button
+      await tester.tap(find.text("Open Add Note"));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddNoteWidget), findsOneWidget);
+      expect(find.text("Cancel"), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+
+      await tester.tap(find.text("Cancel"));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddNoteWidget), findsNothing);
+
+      // Reopen and close via header Close (X) button
+      await tester.tap(find.text("Open Add Note"));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddNoteWidget), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddNoteWidget), findsNothing);
+    });
+
+    testWidgets("showAddToPinnedPopup can be dismissed via Close button", (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        createTestWidget(
+          child: Builder(
+            builder: (context) {
+              return ElevatedButton(
+                onPressed: () => showAddToPinnedPopup(context, "1:1"),
+                child: const Text("Open Add Pinned"),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text("Open Add Pinned"));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddToPinnedWidget), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddToPinnedWidget), findsNothing);
+    });
   });
 }

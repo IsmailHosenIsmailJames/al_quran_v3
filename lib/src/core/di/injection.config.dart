@@ -98,6 +98,8 @@ import 'package:al_quran_v3/src/features/location/presentation/cubit/manual_loca
     as _i288;
 import 'package:al_quran_v3/src/features/location/presentation/models/location_data_qibla_data_state.dart'
     as _i15;
+import 'package:al_quran_v3/src/features/mushaf/data/datasources/indopak_mushaf_datasource.dart'
+    as _i465;
 import 'package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_local_datasource.dart'
     as _i187;
 import 'package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_remote_datasource.dart'
@@ -108,6 +110,8 @@ import 'package:al_quran_v3/src/features/mushaf/domain/repositories/i_mushaf_rep
     as _i318;
 import 'package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart'
     as _i1044;
+import 'package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart'
+    as _i284;
 import 'package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart'
     as _i852;
 import 'package:al_quran_v3/src/features/prayer_time/data/datasources/prayer_time_calculator_datasource.dart'
@@ -305,6 +309,9 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i151.HistoryLocalDataSource(),
     );
     gh.lazySingleton<_i364.QuickAccessCubit>(() => _i364.QuickAccessCubit());
+    gh.lazySingleton<_i465.IndoPakMushafDataSource>(
+      () => _i465.IndoPakMushafDataSource(),
+    );
     gh.lazySingleton<_i187.MushafLocalDataSource>(
       () => _i187.MushafLocalDataSource(),
     );
@@ -429,6 +436,11 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i198.CompassDatasource>(
       () => _i198.CompassDatasourceImpl(),
+    );
+    gh.lazySingleton<_i284.IndoPakMushafCubit>(
+      () => _i284.IndoPakMushafCubit(
+        dataSource: gh<_i465.IndoPakMushafDataSource>(),
+      ),
     );
     gh.lazySingleton<_i169.CollectionsLocalDataSource>(
       () => _i169.CollectionsLocalDataSourceImpl(),

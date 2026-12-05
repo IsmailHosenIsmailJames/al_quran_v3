@@ -23,6 +23,8 @@ Future<void> showAddToPinnedPopup(BuildContext context, String ayahKey) async {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    isDismissible: true,
+    enableDrag: true,
     backgroundColor: Colors.transparent,
     useSafeArea: true,
     constraints: BoxConstraints(maxWidth: isWide ? 560 : double.infinity),
@@ -205,6 +207,19 @@ class _AddToPinnedWidgetState extends State<AddToPinnedWidget> {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
+                  const Gap(4),
+                  IconButton(
+                    tooltip: l10n.close,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, size: 22),
+                    style: IconButton.styleFrom(
+                      backgroundColor: colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const Gap(16),

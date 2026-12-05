@@ -2,8 +2,12 @@ import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/features/collections/presentation/screens/collection_page.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_state.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/presentation/screens/quran_resources_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/jump_to_ayah/popup_jump_to_ayah.dart";
@@ -28,9 +32,21 @@ class QuranQuickActionsBar extends StatelessWidget {
     } catch (_) {
       mushafState = null;
     }
-    final bool isMushafDownloading =
+    IndoPakMushafState? indoPakState;
+    try {
+      indoPakState = context.watch<IndoPakMushafCubit>().state;
+    } catch (_) {
+      indoPakState = null;
+    }
+    final bool isUthmaniDownloading =
         mushafState != null &&
         (mushafState.isDownloading || mushafState.isExtracting);
+    final bool isIndoPakDownloading =
+        indoPakState != null &&
+        (indoPakState.isDownloading || indoPakState.isExtracting);
+    final double? activeProgress = isUthmaniDownloading
+        ? mushafState.downloadProgress
+        : (isIndoPakDownloading ? indoPakState.downloadProgress : null);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
@@ -42,14 +58,15 @@ class QuranQuickActionsBar extends StatelessWidget {
               icon: FluentIcons.book_open_24_filled,
               themeState: themeState,
               isDark: isDark,
-              downloadProgress: isMushafDownloading
-                  ? mushafState.downloadProgress
-                  : null,
+              downloadProgress: activeProgress,
               onTap: () {
+                final preferred = MushafTypePreference.getPreferredMushafType();
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => const KfgqpcV4LayoutScreen(),
+                    builder: (context) => preferred == MushafType.indopak
+                        ? const IndopakMushafScreen()
+                        : const KfgqpcV4LayoutScreen(),
                   ),
                 );
               },

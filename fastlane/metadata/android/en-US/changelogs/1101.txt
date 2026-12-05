@@ -1,0 +1,5 @@
+• Added offline 13-Line Indo-Pak Mushaf (847 HD pages) with Dark, Warm Paper, Sepia & White modes
+• Added two-finger pinch-to-zoom & zoomed panning in Indo-Pak Mushaf
+• Unified 2-Mushaf Library (15-Line Madani & 13-Line Indo-Pak) with one-tap offline download
+• Auto-downloads selected Mushaf when switching from Quran Script View
+• Keyboard scrolling (Arrow/Page/Home/End) in Quran & Tafsir + Close/Cancel popup buttons

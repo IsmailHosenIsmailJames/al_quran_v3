@@ -13,9 +13,9 @@ RepoType: git
 Repo: https://github.com/IsmailHosenIsmailJames/al_quran_v3.git
 
 Builds:
-  - versionName: 4.4.4
-    versionCode: 1081
-    commit: v4.4.4-foss
+  - versionName: 4.5.1
+    versionCode: 1101
+    commit: v4.5.1-foss
     output: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
     srclibs:
       - flutter@3.50.1
@@ -41,9 +41,9 @@ Builds:
         && $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-arm
         --android-skip-build-dependency-validation)
 
-  - versionName: 4.4.4
-    versionCode: 1082
-    commit: v4.4.4-foss
+  - versionName: 4.5.1
+    versionCode: 1102
+    commit: v4.5.1-foss
     output: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
     srclibs:
       - flutter@3.50.1
@@ -69,9 +69,9 @@ Builds:
         && $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-arm64
         --android-skip-build-dependency-validation)
 
-  - versionName: 4.4.4
-    versionCode: 1083
-    commit: v4.4.4-foss
+  - versionName: 4.5.1
+    versionCode: 1103
+    commit: v4.5.1-foss
     output: build/app/outputs/flutter-apk/app-x86_64-release.apk
     srclibs:
       - flutter@3.50.1
@@ -104,5 +104,5 @@ VercodeOperation:
   - '%c * 10 + 2'
   - '%c * 10 + 3'
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 4.4.4
-CurrentVersionCode: 1083
+CurrentVersion: 4.5.1
+CurrentVersionCode: 1103

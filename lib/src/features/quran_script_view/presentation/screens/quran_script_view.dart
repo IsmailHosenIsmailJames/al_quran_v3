@@ -9,6 +9,9 @@ import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/widgets/audio_controller_ui.dart";
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/get_translation_with_word_by_word.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/navigation_info_model.dart";
@@ -99,6 +102,9 @@ class _QuranScriptViewState extends State<QuranScriptView> {
   dynamic _previousDropdownAyahKey;
   bool _isLandScape = false;
   bool _isSidebarVisible = true;
+  final FocusNode _readerFocusNode = FocusNode(
+    debugLabel: "QuranScriptViewFocus",
+  );
 
   late List<String> ayahsList;
   late List<List<String>> pagesList;
@@ -410,6 +416,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     _stopContinuousAutoScroll();
     _ayahKeyCubitSubscription?.cancel();
     _ayahScrollInfoSubscription?.cancel();
+    _readerFocusNode.dispose();
     try {
       _autoScrollCubit?.deactivate();
     } catch (_) {}
@@ -559,20 +566,124 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     }
   }
 
-  void _stepAyahByKeyboard(int delta) {
-    if (ayahsList.isEmpty) return;
-    final String anchor =
-        _lastTopAyahKey ?? widget.toScrollKey ?? ayahsList.first;
-    final int currentIndex = ayahsList.indexOf(anchor);
-    final int targetIndex = (currentIndex == -1 ? 0 : currentIndex + delta)
-        .clamp(0, ayahsList.length - 1);
-    scrollToAyah(ayahsList[targetIndex]);
+  bool _isTypingInTextField() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  Map<ShortcutActivator, VoidCallback> _buildShortcuts(
+  void _scrollReaderByOffset(
+    double offset, {
+    Duration duration = const Duration(milliseconds: 80),
+  }) {
+    final bool isAyahByAyah = context
+        .read<AyahByAyahInScrollInfoCubit>()
+        .state
+        .isAyahByAyah;
+    if (_autoScrollCubit?.state.isPlaying == true) {
+      _autoScrollCubit?.pauseByTouch();
+    }
+
+    final itemController = isAyahByAyah
+        ? itemScrollControllerAyahByAyah
+        : itemScrollControllerReadingMode;
+    final offsetController = isAyahByAyah
+        ? scrollOffsetControllerAyahByAyah
+        : scrollOffsetControllerReadingMode;
+
+    if (itemController.isAttached) {
+      try {
+        offsetController.animateScroll(
+          offset: offset,
+          duration: duration,
+          curve: Curves.easeOut,
+        );
+      } catch (_) {}
+    }
+  }
+
+  void _jumpToBoundary({required bool toEnd}) {
+    final bool isAyahByAyah = context
+        .read<AyahByAyahInScrollInfoCubit>()
+        .state
+        .isAyahByAyah;
+    if (isAyahByAyah) {
+      if (ayahsList.isEmpty) return;
+      _scrollControllerToIndex(
+        itemScrollControllerAyahByAyah,
+        toEnd ? ayahsList.length - 1 : 0,
+      );
+    } else {
+      if (pagesList.isEmpty) return;
+      _scrollControllerToIndex(
+        itemScrollControllerReadingMode,
+        toEnd ? pagesList.length - 1 : 0,
+      );
+    }
+  }
+
+  KeyEventResult _handleKeyEvent(
     BuildContext context,
     bool isWide,
+    KeyEvent event,
   ) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (_isTypingInTextField()) {
+      return KeyEventResult.ignored;
+    }
+
+    final key = event.logicalKey;
+    final bool hasModifier =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed;
+
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _scrollReaderByOffset(120.0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _scrollReaderByOffset(-120.0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageDown) {
+      _scrollReaderByOffset(
+        MediaQuery.sizeOf(context).height * 0.8,
+        duration: const Duration(milliseconds: 180),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.pageUp) {
+      _scrollReaderByOffset(
+        -MediaQuery.sizeOf(context).height * 0.8,
+        duration: const Duration(milliseconds: 180),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space && !hasModifier) {
+      final double pageStep = MediaQuery.sizeOf(context).height * 0.8;
+      _scrollReaderByOffset(
+        HardwareKeyboard.instance.isShiftPressed ? -pageStep : pageStep,
+        duration: const Duration(milliseconds: 180),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.home && !hasModifier) {
+      _jumpToBoundary(toEnd: false);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.end && !hasModifier) {
+      _jumpToBoundary(toEnd: true);
+      return KeyEventResult.handled;
+    }
+
+    if (event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+
     void toggleSidebar() {
       if (isWide) setState(() => _isSidebarVisible = !_isSidebarVisible);
     }
@@ -585,34 +696,40 @@ class _QuranScriptViewState extends State<QuranScriptView> {
       );
     }
 
-    return {
-      const SingleActivator(LogicalKeyboardKey.bracketLeft): toggleSidebar,
-      const SingleActivator(LogicalKeyboardKey.keyB, control: true):
-          toggleSidebar,
-      const SingleActivator(LogicalKeyboardKey.keyB, meta: true): toggleSidebar,
-      const SingleActivator(LogicalKeyboardKey.keyV): () {
-        context.read<AyahByAyahInScrollInfoCubit>().toggleView();
-      },
-      const SingleActivator(LogicalKeyboardKey.keyS): () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => QuranScriptSettings(
-              asPage: true,
-              currentPage: _getCurrentMushafPage(context),
-            ),
+    if (key == LogicalKeyboardKey.bracketLeft && !hasModifier) {
+      toggleSidebar();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyB &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      toggleSidebar();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyV && !hasModifier) {
+      context.read<AyahByAyahInScrollInfoCubit>().toggleView();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyS && !hasModifier) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => QuranScriptSettings(
+            asPage: true,
+            currentPage: _getCurrentMushafPage(context),
           ),
-        );
-      },
-      const SingleActivator(LogicalKeyboardKey.keyJ, control: true):
-          openJumpDialog,
-      const SingleActivator(LogicalKeyboardKey.keyJ, meta: true):
-          openJumpDialog,
-      const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-          _stepAyahByKeyboard(1),
-      const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-          _stepAyahByKeyboard(-1),
-    };
+        ),
+      );
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyJ &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      openJumpDialog();
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
   }
 
   bool _handleScrollNotification(
@@ -656,35 +773,46 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     final bool isWide = width >= 768;
     _isLandScape = isWide && _isSidebarVisible;
 
-    final mainContent = Stack(
-      key: _mainContentKey,
-      children: [
-        NotificationListener<ScrollNotification>(
-          onNotification: (n) => _handleScrollNotification(n, autoScrollCubit),
-          child: _buildReaderList(),
-        ),
-        const SafeArea(
-          child: Align(
-            alignment: Alignment.bottomRight,
-            child: AudioControllerUi(),
+    final mainContent = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) {
+        if (!_readerFocusNode.hasFocus) {
+          _readerFocusNode.requestFocus();
+        }
+      },
+      child: Stack(
+        key: _mainContentKey,
+        children: [
+          NotificationListener<ScrollNotification>(
+            onNotification: (n) =>
+                _handleScrollNotification(n, autoScrollCubit),
+            child: _buildReaderList(),
           ),
-        ),
-        AutoScrollFloatingHud(
-          isFabVisible: _isAutoScrollFabVisible,
-          onTrigger: () {
-            setState(() => _isAutoScrollFabVisible = true);
-            _startAutoScroll();
-          },
-          onDismiss: () {
-            setState(() => _isAutoScrollFabVisible = true);
-            _stopContinuousAutoScroll();
-          },
-        ),
-      ],
+          const SafeArea(
+            child: Align(
+              alignment: Alignment.bottomRight,
+              child: AudioControllerUi(),
+            ),
+          ),
+          AutoScrollFloatingHud(
+            isFabVisible: _isAutoScrollFabVisible,
+            onTrigger: () {
+              setState(() => _isAutoScrollFabVisible = true);
+              _startAutoScroll();
+            },
+            onDismiss: () {
+              setState(() => _isAutoScrollFabVisible = true);
+              _stopContinuousAutoScroll();
+            },
+          ),
+        ],
+      ),
     );
 
-    final scaffoldContent = CallbackShortcuts(
-      bindings: _buildShortcuts(context, isWide),
+    final scaffoldContent = Focus(
+      focusNode: _readerFocusNode,
+      autofocus: true,
+      onKeyEvent: (node, event) => _handleKeyEvent(context, isWide, event),
       child: Scaffold(
         extendBodyBehindAppBar: false,
         appBar: AppBar(
@@ -723,7 +851,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
             ),
             QuranReaderViewModeButton(
               themeState: themeState,
-              onOpenMushaf: () => _openInMushaf(context),
+              onOpenMushaf: (type) => _openInMushaf(context, type),
             ),
             QuranReaderSettingsButton(
               themeState: themeState,
@@ -814,6 +942,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
       builder: (context, state) {
         if (state.isAyahByAyah) {
           return ScrollablePositionedList.builder(
+            key: const ValueKey("ayah_by_ayah_list"),
             itemScrollController: itemScrollControllerAyahByAyah,
             itemPositionsListener: itemPositionsListenerAyahByAyah,
             scrollOffsetController: scrollOffsetControllerAyahByAyah,
@@ -826,6 +955,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
         }
 
         return ScrollablePositionedList.builder(
+          key: const ValueKey("reading_mode_list"),
           itemScrollController: itemScrollControllerReadingMode,
           itemPositionsListener: itemPositionsListenerReadingMode,
           scrollOffsetController: scrollOffsetControllerReadingMode,
@@ -982,7 +1112,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     );
   }
 
-  int _getCurrentMushafPage(BuildContext context) {
+  String _getCurrentAyahKey(BuildContext context) {
     final dropdownKey = context
         .read<AyahByAyahInScrollInfoCubit>()
         .state
@@ -995,16 +1125,23 @@ class _QuranScriptViewState extends State<QuranScriptView> {
         candidateKey = dropdownKey.first;
       }
     }
-    candidateKey ??= widget.toScrollKey ?? widget.startKey;
-    return getPageNumber(candidateKey) ?? 1;
+    return candidateKey ?? widget.toScrollKey ?? widget.startKey;
   }
 
-  void _openInMushaf(BuildContext context) {
-    final page = _getCurrentMushafPage(context);
+  int _getCurrentMushafPage(BuildContext context) {
+    return getPageNumber(_getCurrentAyahKey(context)) ?? 1;
+  }
+
+  void _openInMushaf(BuildContext context, MushafType type) {
+    MushafTypePreference.setPreferredMushafType(type);
+    final ayahKey = _getCurrentAyahKey(context);
+    final page = MushafPageHelper.getPageForAyahKey(ayahKey, type);
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => KfgqpcV4LayoutScreen(initialPage: page),
+        builder: (context) => type == MushafType.indopak
+            ? IndopakMushafScreen(initialPage: page, autoDownload: true)
+            : KfgqpcV4LayoutScreen(initialPage: page, autoDownload: true),
       ),
     );
   }

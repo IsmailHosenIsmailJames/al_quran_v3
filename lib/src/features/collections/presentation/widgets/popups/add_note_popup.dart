@@ -23,6 +23,8 @@ Future<void> showAddNotePopup(BuildContext context, String ayahKey) async {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    isDismissible: true,
+    enableDrag: true,
     backgroundColor: Colors.transparent,
     useSafeArea: true,
     constraints: BoxConstraints(maxWidth: isWide ? 560 : double.infinity),
@@ -219,6 +221,19 @@ class _AddNoteWidgetState extends State<AddNoteWidget> {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
+                  const Gap(4),
+                  IconButton(
+                    tooltip: l10n.close,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, size: 22),
+                    style: IconButton.styleFrom(
+                      backgroundColor: colorScheme.surfaceContainerHighest
+                          .withValues(alpha: 0.6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const Gap(16),
@@ -562,7 +577,31 @@ class _AddNoteWidgetState extends State<AddNoteWidget> {
                           });
                         },
                       ),
+                    )
+                  else ...[
+                    SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          side: BorderSide(
+                            color: colorScheme.outlineVariant,
+                          ),
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(
+                          l10n.cancel,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ),
+                    const Gap(10),
+                  ],
                   Expanded(
                     child: SizedBox(
                       height: 48,

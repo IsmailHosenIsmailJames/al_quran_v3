@@ -6,6 +6,7 @@ on:
       - main
     tags:
       - "v*"
+      - "!*-foss"
   pull_request:
     branches:
       - main
