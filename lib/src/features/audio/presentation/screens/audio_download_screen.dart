@@ -1,5 +1,4 @@
 import "dart:developer";
-import "dart:io";
 import "dart:math" as math;
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
@@ -11,11 +10,15 @@ import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/core/widgets/get_surah_index_widget.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_download_manager.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_storage_helper.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_download_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/widgets/reciter_view_widget.dart";
+import "package:al_quran_v3/src/features/audio/presentation/widgets/surah_export_sheet.dart";
 import "package:al_quran_v3/src/features/surah_list/data/models/surah_info_model.dart";
 import "package:al_quran_v3/src/features/surah_list/domain/utils/filter_surah.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
@@ -43,6 +46,7 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
   final TextEditingController _searchController = TextEditingController();
   final Map<int, int> _downloadedCounts = {};
   final Map<int, int> _downloadedBytes = {};
+  AudioPlaybackMode _effectiveDownloadMode = ReciterCubit.currentPlaybackMode;
   String? _loadedReciterKey;
 
   @override
@@ -67,8 +71,12 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
       final initSurah = widget.initDownloadSurah;
       if (initSurah != null) {
         final downloadedCount = _downloadedCounts[initSurah.id] ?? 0;
-        if (initSurah.versesCount <= 0 ||
-            downloadedCount < initSurah.versesCount) {
+        if (!AudioStorageHelper.isSurahComplete(
+          surah: initSurah,
+          downloadedFiles: downloadedCount,
+          reciter: activeReciter,
+          mode: _effectiveDownloadMode,
+        )) {
           await _onDownloadButtonPressed(
             context,
             AppLocalizations.of(context),
@@ -87,11 +95,21 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
 
   Future<void> _refreshAllCounts(ReciterInfoModel reciter) async {
     final surahs = getFilteredSurah(context, "");
-    _loadedReciterKey = "${reciter.name}|${reciter.style}";
+    final effectiveMode = await AudioDownloadManager.resolveEffectiveDownloadMode(
+      reciter,
+    );
+    if (!mounted) return;
+    _loadedReciterKey = "${reciter.name}|${reciter.style}|${effectiveMode.name}";
     final Map<int, int> updatedCounts = {};
     final Map<int, int> updatedBytes = {};
     final statsList = await Future.wait(
-      surahs.map((s) => AudioPlayerManager.getSurahStorageStats(reciter, s)),
+      surahs.map(
+        (s) => AudioPlayerManager.getSurahStorageStats(
+          reciter,
+          s,
+          mode: effectiveMode,
+        ),
+      ),
     );
     for (int i = 0; i < surahs.length; i++) {
       updatedCounts[surahs[i].id] = statsList[i].downloadedFiles;
@@ -99,6 +117,7 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     }
     if (mounted) {
       setState(() {
+        _effectiveDownloadMode = effectiveMode;
         _downloadedCounts
           ..clear()
           ..addAll(updatedCounts);
@@ -113,7 +132,11 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     ReciterInfoModel reciter,
     SurahInfoModel surah,
   ) async {
-    final stats = await AudioPlayerManager.getSurahStorageStats(reciter, surah);
+    final stats = await AudioPlayerManager.getSurahStorageStats(
+      reciter,
+      surah,
+      mode: _effectiveDownloadMode,
+    );
     if (mounted) {
       setState(() {
         _downloadedCounts[surah.id] = stats.downloadedFiles;
@@ -141,7 +164,8 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
           listenWhen: (prev, curr) =>
               "${prev.name}|${prev.style}" != "${curr.name}|${curr.style}",
           listener: (context, reciter) {
-            final key = "${reciter.name}|${reciter.style}";
+            final key =
+                "${reciter.name}|${reciter.style}|${_effectiveDownloadMode.name}";
             if (key != _loadedReciterKey) {
               _refreshAllCounts(reciter);
             }
@@ -150,9 +174,23 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
         BlocListener<AudioDownloadCubit, AudioDownloadState>(
           listener: (context, downloadState) {
             final activeReciter = context.read<ReciterCubit>().state;
-            final activeKey = AudioPlayerManager.reciterStorageKey(activeReciter);
+            final activeKey = AudioPlayerManager.reciterStorageKey(
+              activeReciter,
+              mode: _effectiveDownloadMode,
+            );
+            final ayahFallbackKey = AudioPlayerManager.reciterStorageKey(
+              activeReciter,
+              mode: AudioPlaybackMode.ayahByAyah,
+            );
+            if (downloadState.reciterKey == ayahFallbackKey &&
+                _effectiveDownloadMode != AudioPlaybackMode.ayahByAyah) {
+              setState(() {
+                _effectiveDownloadMode = AudioPlaybackMode.ayahByAyah;
+              });
+            }
             if (downloadState.reciterKey.isEmpty ||
-                downloadState.reciterKey == activeKey) {
+                downloadState.reciterKey == activeKey ||
+                downloadState.reciterKey == ayahFallbackKey) {
               if (downloadState.lastCompletedSurahId > 0) {
                 final doneSurah = allSurahs.cast<SurahInfoModel?>().firstWhere(
                   (s) => s?.id == downloadState.lastCompletedSurahId,
@@ -238,6 +276,7 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
               currentIndex,
               showDownloadIconButton: false,
               showSettingsIconButton: false,
+              showRangeButton: false,
             );
           },
         ),
@@ -312,12 +351,18 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     required ThemeState themeState,
     required bool isDark,
   }) {
+    final activeReciter = context.read<ReciterCubit>().state;
     int completedSurahs = 0;
     int totalDownloadedFiles = 0;
     for (final surah in allSurahs) {
       final count = _downloadedCounts[surah.id] ?? 0;
       totalDownloadedFiles += count;
-      if (surah.versesCount > 0 && count >= surah.versesCount) {
+      if (AudioStorageHelper.isSurahComplete(
+        surah: surah,
+        downloadedFiles: count,
+        reciter: activeReciter,
+        mode: _effectiveDownloadMode,
+      )) {
         completedSurahs++;
       }
     }
@@ -503,9 +548,18 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     ThemeState themeState,
     bool isDark,
   ) {
+    final activeReciter = context.read<ReciterCubit>().state;
+    final bool isContinuousMode =
+        _effectiveDownloadMode == AudioPlaybackMode.continuous &&
+        activeReciter.supportsContinuous;
     final downloadedCount = _downloadedCounts[surah.id] ?? 0;
-    final isAllDownloaded =
-        surah.versesCount > 0 && surah.versesCount <= downloadedCount;
+    final downloadedSurahBytes = _downloadedBytes[surah.id] ?? 0;
+    final isAllDownloaded = AudioStorageHelper.isSurahComplete(
+      surah: surah,
+      downloadedFiles: downloadedCount,
+      reciter: activeReciter,
+      mode: _effectiveDownloadMode,
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -572,46 +626,82 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
                     buildWhen: (prev, curr) {
                       final activeKey = AudioPlayerManager.reciterStorageKey(
                         context.read<ReciterCubit>().state,
+                        mode: _effectiveDownloadMode,
                       );
-                      final prevMatch =
+                      final prevActive =
                           prev.isDownloading &&
-                          prev.surahNumber == surah.id &&
                           (prev.reciterKey.isEmpty ||
                               prev.reciterKey == activeKey);
-                      final currMatch =
+                      final currActive =
                           curr.isDownloading &&
-                          curr.surahNumber == surah.id &&
                           (curr.reciterKey.isEmpty ||
                               curr.reciterKey == activeKey);
-                      return prevMatch != currMatch ||
-                          (currMatch &&
+                      return prevActive != currActive ||
+                          prev.surahNumber != curr.surahNumber ||
+                          (currActive &&
                               prev.downloadedAyahs != curr.downloadedAyahs);
                     },
                     builder: (context, downloadState) {
-                      final activeKey = AudioPlayerManager.reciterStorageKey(
-                        context.read<ReciterCubit>().state,
-                      );
-                      final matchesReciter =
-                          downloadState.reciterKey.isEmpty ||
-                          downloadState.reciterKey == activeKey;
-                      final isDownloadingThis =
-                          downloadState.isDownloading &&
-                          matchesReciter &&
-                          downloadState.surahNumber == surah.id;
-                      final displayCount = isDownloadingThis
-                          ? math.max(
-                              downloadedCount,
-                              downloadState.downloadedAyahs,
-                            )
-                          : downloadedCount;
-                      return Text(
-                        "${getSurahMeaning(context, surah.id)} • ${localizedNumber(context, displayCount)}/${l10n.ayahsCount(localizedNumber(context, surah.versesCount))}",
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark
-                              ? Colors.grey.shade400
-                              : Colors.grey.shade600,
-                        ),
+                      final audioDownloadCubit = context
+                          .read<AudioDownloadCubit>();
+                      return ValueListenableBuilder<Map<int, int>>(
+                        valueListenable:
+                            audioDownloadCubit.activeSurahDoneAyahsNotifier,
+                        builder: (context, doneAyahsMap, _) {
+                          final activeKey = AudioPlayerManager.reciterStorageKey(
+                            context.read<ReciterCubit>().state,
+                            mode: _effectiveDownloadMode,
+                          );
+                          final matchesReciter =
+                              downloadState.reciterKey.isEmpty ||
+                              downloadState.reciterKey == activeKey;
+                          final int? parallelDone = doneAyahsMap[surah.id];
+                          final isDownloadingThis =
+                              downloadState.isDownloading &&
+                              matchesReciter &&
+                              (parallelDone != null ||
+                                  downloadState.surahNumber == surah.id);
+                          final int liveDone =
+                              parallelDone ??
+                              (downloadState.surahNumber == surah.id
+                                  ? downloadState.downloadedAyahs
+                                  : 0);
+                          final int displayCount = isDownloadingThis
+                              ? math.max(downloadedCount, liveDone)
+                              : downloadedCount;
+                          final subtitleText = isContinuousMode
+                              ? (isAllDownloaded
+                                    ? "${getSurahMeaning(context, surah.id)} • ${AudioPlayerManager.formatAudioStorageBytes(downloadedSurahBytes)}"
+                                    : "${getSurahMeaning(context, surah.id)} • ${l10n.ayahsCount(localizedNumber(context, surah.versesCount))}")
+                              : "${getSurahMeaning(context, surah.id)} • ${localizedNumber(context, displayCount)}/${l10n.ayahsCount(localizedNumber(context, surah.versesCount))}";
+                          return Row(
+                            children: [
+                              if (isAllDownloaded) ...[
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 13.5,
+                                  color: themeState.primary,
+                                ),
+                                const Gap(4),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  subtitleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isAllDownloaded
+                                        ? themeState.primary
+                                        : (isDark
+                                              ? Colors.grey.shade400
+                                              : Colors.grey.shade600),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       );
                     },
                   ),
@@ -621,96 +711,118 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
             const Gap(10),
             BlocBuilder<AudioDownloadCubit, AudioDownloadState>(
               builder: (context, downloadState) {
-                final activeReciterKey = AudioPlayerManager.reciterStorageKey(
-                  context.read<ReciterCubit>().state,
-                );
-                final matchesReciter =
-                    downloadState.reciterKey.isEmpty ||
-                    downloadState.reciterKey == activeReciterKey;
-                final isDownloadingThis =
-                    downloadState.isDownloading &&
-                    matchesReciter &&
-                    downloadState.surahNumber == surah.id;
+                final audioDownloadCubit = context.read<AudioDownloadCubit>();
+                return ValueListenableBuilder<Map<int, double>>(
+                  valueListenable: audioDownloadCubit.activeSurahProgressNotifier,
+                  builder: (context, parallelMap, _) {
+                    final activeReciterKey =
+                        AudioPlayerManager.reciterStorageKey(
+                          context.read<ReciterCubit>().state,
+                          mode: _effectiveDownloadMode,
+                        );
+                    final matchesReciter =
+                        downloadState.reciterKey.isEmpty ||
+                        downloadState.reciterKey == activeReciterKey;
+                    final double? parallelFrac = parallelMap[surah.id];
+                    final isDownloadingThis =
+                        downloadState.isDownloading &&
+                        matchesReciter &&
+                        (parallelFrac != null ||
+                            downloadState.surahNumber == surah.id);
+                    final double ringValue =
+                        parallelFrac ?? downloadState.progress;
 
-                if (isAllDownloaded) {
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: themeState.primary.withValues(alpha: 0.15),
-                        ),
-                        child: Icon(
-                          Icons.check_circle_rounded,
-                          size: 20,
-                          color: themeState.primary,
-                        ),
-                      ),
-                      const Gap(4),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: l10n.delete,
-                        onPressed: () =>
-                            _confirmDeleteSurah(context, surah, l10n),
-                        icon: const Icon(
-                          FluentIcons.delete_20_regular,
-                          color: Color(0xFFDC2626),
-                          size: 20,
-                        ),
-                      ),
-                    ],
-                  );
-                }
-
-                if (isDownloadingThis) {
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          value: downloadState.progress > 0
-                              ? downloadState.progress
-                              : null,
-                          color: themeState.primary,
-                          backgroundColor: themeState.primary.withValues(
-                            alpha: 0.2,
+                    if (isAllDownloaded) {
+                      final activeReciter = context.read<ReciterCubit>().state;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton.filledTonal(
+                            key: Key("surah_export_btn_${surah.id}"),
+                            visualDensity: VisualDensity.compact,
+                            tooltip: "Share or Save Audio",
+                            style: IconButton.styleFrom(
+                              backgroundColor: themeState.primary.withValues(
+                                alpha: 0.15,
+                              ),
+                              foregroundColor: themeState.primary,
+                            ),
+                            onPressed: () => showSurahAudioExportSheet(
+                              context: context,
+                              surah: surah,
+                              reciter: activeReciter,
+                              preferredMode: _effectiveDownloadMode,
+                            ),
+                            icon: const Icon(
+                              FluentIcons.share_android_20_regular,
+                              size: 18,
+                            ),
                           ),
-                        ),
-                      ),
-                      const Gap(4),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: l10n.cancel,
-                        onPressed: AudioPlayerManager.cancelDownload,
-                        icon: const Icon(
-                          Icons.cancel_outlined,
-                          color: Color(0xFFDC2626),
-                          size: 20,
-                        ),
-                      ),
-                    ],
-                  );
-                }
+                          const Gap(4),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: l10n.delete,
+                            onPressed: () =>
+                                _confirmDeleteSurah(context, surah, l10n),
+                            icon: const Icon(
+                              FluentIcons.delete_20_regular,
+                              color: Color(0xFFDC2626),
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
 
-                return IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: l10n.download,
-                  style: IconButton.styleFrom(
-                    backgroundColor: themeState.primary.withValues(alpha: 0.15),
-                    foregroundColor: themeState.primary,
-                  ),
-                  onPressed: () async {
-                    await _onDownloadButtonPressed(context, l10n, surah);
+                    if (isDownloadingThis) {
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              value: ringValue > 0 ? ringValue : null,
+                              color: themeState.primary,
+                              backgroundColor: themeState.primary.withValues(
+                                alpha: 0.2,
+                              ),
+                            ),
+                          ),
+                          const Gap(4),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: l10n.cancel,
+                            onPressed: AudioPlayerManager.cancelDownload,
+                            icon: const Icon(
+                              Icons.cancel_outlined,
+                              color: Color(0xFFDC2626),
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    return IconButton.filledTonal(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: l10n.download,
+                      style: IconButton.styleFrom(
+                        backgroundColor: themeState.primary.withValues(
+                          alpha: 0.15,
+                        ),
+                        foregroundColor: themeState.primary,
+                      ),
+                      onPressed: () async {
+                        await _onDownloadButtonPressed(context, l10n, surah);
+                      },
+                      icon: const Icon(
+                        FluentIcons.arrow_download_20_regular,
+                        size: 20,
+                      ),
+                    );
                   },
-                  icon: const Icon(
-                    FluentIcons.arrow_download_20_regular,
-                    size: 20,
-                  ),
                 );
               },
             ),
@@ -733,10 +845,20 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     }
 
     final reciter = context.read<ReciterCubit>().state;
+    final resolvedMode = await AudioDownloadManager.resolveEffectiveDownloadMode(
+      reciter,
+      probeSurahId: allSurahs.isEmpty ? 1 : allSurahs.first.id,
+    );
+    if (mounted && resolvedMode != _effectiveDownloadMode) {
+      setState(() {
+        _effectiveDownloadMode = resolvedMode;
+      });
+    }
     final result = await AudioPlayerManager.downloadAllSurahs(
       surahs: allSurahs,
       reciterInfoModel: reciter,
       audioDownloadCubit: audioDownloadCubit,
+      modeOverride: resolvedMode,
       onSurahFinished: (surahId, count, bytes) {
         if (mounted) {
           setState(() {
@@ -788,7 +910,10 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
                 backgroundColor: const Color(0xFFDC2626),
               ),
               onPressed: () async {
-                await AudioPlayerManager.deleteReciterDownloads(reciter);
+                await AudioPlayerManager.deleteReciterDownloads(
+                  reciter,
+                  mode: _effectiveDownloadMode,
+                );
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                 await _refreshAllCounts(reciter);
               },
@@ -827,17 +952,11 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
                 backgroundColor: const Color(0xFFDC2626),
               ),
               onPressed: () async {
-                final path =
-                    AudioPlayerManager.getExpectedSurahDirectoryLocation(
-                      surahInfoModel: surah,
-                      reciterInfoModel: reciter,
-                    );
-                if (path != null) {
-                  final dir = Directory(path);
-                  if (await dir.exists()) {
-                    await dir.delete(recursive: true);
-                  }
-                }
+                await AudioStorageHelper.deleteSurahDownloads(
+                  reciter,
+                  surah,
+                  mode: _effectiveDownloadMode,
+                );
                 if (dialogContext.mounted) Navigator.pop(dialogContext);
                 await _refreshSingleSurahCount(reciter, surah);
               },
@@ -861,12 +980,22 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
     }
 
     final reciter = context.read<ReciterCubit>().state;
+    final resolvedMode = await AudioDownloadManager.resolveEffectiveDownloadMode(
+      reciter,
+      probeSurahId: surah.id,
+    );
+    if (mounted && resolvedMode != _effectiveDownloadMode) {
+      setState(() {
+        _effectiveDownloadMode = resolvedMode;
+      });
+    }
     log("Downloading Audio Files for Surah ${surah.id}", name: "Audio");
 
     final success = await AudioPlayerManager.downloadSurah(
       surahInfoModel: surah,
       reciterInfoModel: reciter,
       audioDownloadCubit: audioDownloadCubit,
+      modeOverride: resolvedMode,
     );
 
     if (!success &&
@@ -903,12 +1032,18 @@ class _AudioDownloadScreenState extends State<AudioDownloadScreen> {
         final surahLabel = state.surahName.isNotEmpty
             ? state.surahName
             : "Surah ${state.surahNumber}";
+        final activeParallelCount = context
+            .read<AudioDownloadCubit>()
+            .activeSurahProgress
+            .length;
         final title = state.isBulkDownloading
-            ? "Downloading (${state.bulkCompletedSurahs + 1}/${state.bulkTotalSurahs}) • $surahLabel"
+            ? "Downloading (${state.bulkCompletedSurahs}/${state.bulkTotalSurahs}) • $surahLabel"
             : "Downloading $surahLabel";
         final subtitle = state.totalAyahs > 0
             ? "${state.reciterName} • ${state.downloadedAyahs}/${state.totalAyahs} ($pct%)"
-            : "${state.reciterName} ($pct%)";
+            : (state.isBulkDownloading && activeParallelCount > 1
+                  ? "${state.reciterName} • $activeParallelCount parallel ($pct%)"
+                  : "${state.reciterName} ($pct%)");
 
         return Padding(
           padding: const EdgeInsets.only(top: 10),

@@ -3,6 +3,7 @@ package com.ismail_hosen_james.al_quran_v3
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.hardware.GeomagneticField
@@ -14,15 +15,20 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 class MainActivity : AudioServiceActivity() {
@@ -30,8 +36,11 @@ class MainActivity : AudioServiceActivity() {
     private val DOWNLOAD_CHANNEL = "com.ismail_hosen_james.al_quran_v3/downloads"
     private val DOWNLOAD_EVENT_CHANNEL = "com.ismail_hosen_james.al_quran_v3/download_events"
     private val RINGTONE_PICKER_REQUEST_CODE = 9912
+    private val SAVE_AUDIO_PICKER_REQUEST_CODE = 9914
 
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingSavePickerResult: MethodChannel.Result? = null
+    private var pendingSaveSourcePath: String? = null
     private var ringtoneChannel: MethodChannel? = null
     private var downloadChannel: MethodChannel? = null
     private var downloadEventSink: EventChannel.EventSink? = null
@@ -244,6 +253,12 @@ class MainActivity : AudioServiceActivity() {
                         pendingDownloadTarget = null
                         result.success(target)
                     }
+                    "saveAudioToDownloads" -> {
+                        saveAudioToDownloads(call, result)
+                    }
+                    "saveAudioWithPicker" -> {
+                        saveAudioWithPicker(call, result)
+                    }
                     else -> {
                         result.notImplemented()
                     }
@@ -296,8 +311,135 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun saveAudioToDownloads(call: MethodCall, result: MethodChannel.Result) {
+        val sourcePath = call.argument<String>("sourcePath")
+        val fileName = call.argument<String>("fileName")
+        val mimeType = call.argument<String>("mimeType") ?: "audio/mpeg"
+        if (sourcePath.isNullOrBlank() || fileName.isNullOrBlank()) {
+            result.error("INVALID_ARGS", "Missing sourcePath or fileName", null)
+            return
+        }
+        val sourceFile = File(sourcePath)
+        if (!sourceFile.exists() || sourceFile.length() <= 0L) {
+            result.error("NOT_FOUND", "Audio file not found", null)
+            return
+        }
+
+        Thread {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                        put(
+                            MediaStore.Downloads.RELATIVE_PATH,
+                            "${Environment.DIRECTORY_DOWNLOADS}/Al-Quran"
+                        )
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = applicationContext.contentResolver
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Failed to create MediaStore Downloads entry")
+                    try {
+                        resolver.openOutputStream(uri)?.use { outStream ->
+                            FileInputStream(sourceFile).use { inStream ->
+                                inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                            }
+                        } ?: throw IllegalStateException("Unable to open Downloads output stream")
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                    } catch (e: Exception) {
+                        try {
+                            resolver.delete(uri, null, null)
+                        } catch (_: Exception) {}
+                        throw e
+                    }
+                    mainHandler.post { result.success("Downloads/Al-Quran/$fileName") }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val baseDownloads = Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS
+                    )
+                    val targetDir = File(baseDownloads, "Al-Quran").apply { mkdirs() }
+                    val destFile = File(targetDir, fileName)
+                    FileInputStream(sourceFile).use { inStream ->
+                        FileOutputStream(destFile).use { outStream ->
+                            inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                        }
+                    }
+                    mainHandler.post { result.success(destFile.absolutePath) }
+                }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("SAVE_FAILED", e.message ?: "Save failed", null) }
+            }
+        }.start()
+    }
+
+    private fun saveAudioWithPicker(call: MethodCall, result: MethodChannel.Result) {
+        val sourcePath = call.argument<String>("sourcePath")
+        val fileName = call.argument<String>("fileName")
+        val mimeType = call.argument<String>("mimeType") ?: "audio/mpeg"
+        if (sourcePath.isNullOrBlank() || fileName.isNullOrBlank()) {
+            result.error("INVALID_ARGS", "Missing sourcePath or fileName", null)
+            return
+        }
+        val sourceFile = File(sourcePath)
+        if (!sourceFile.exists() || sourceFile.length() <= 0L) {
+            result.error("NOT_FOUND", "Audio file not found", null)
+            return
+        }
+        if (pendingSavePickerResult != null) {
+            result.error("BUSY", "Save picker already active", null)
+            return
+        }
+
+        pendingSavePickerResult = result
+        pendingSaveSourcePath = sourcePath
+        try {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+                putExtra(Intent.EXTRA_TITLE, fileName)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, SAVE_AUDIO_PICKER_REQUEST_CODE)
+        } catch (e: Exception) {
+            pendingSavePickerResult = null
+            pendingSaveSourcePath = null
+            result.error("PICKER_ERROR", e.message ?: "Unable to open file picker", null)
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == SAVE_AUDIO_PICKER_REQUEST_CODE) {
+            val res = pendingSavePickerResult
+            val sourcePath = pendingSaveSourcePath
+            pendingSavePickerResult = null
+            pendingSaveSourcePath = null
+            if (res == null) return
+            val destUri = data?.data
+            if (resultCode != Activity.RESULT_OK || destUri == null || sourcePath.isNullOrBlank()) {
+                res.success(null)
+                return
+            }
+            Thread {
+                try {
+                    val sourceFile = File(sourcePath)
+                    applicationContext.contentResolver.openOutputStream(destUri)?.use { outStream ->
+                        FileInputStream(sourceFile).use { inStream ->
+                            inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                        }
+                    } ?: throw IllegalStateException("Unable to open chosen destination")
+                    mainHandler.post { res.success(destUri.lastPathSegment ?: destUri.toString()) }
+                } catch (e: Exception) {
+                    mainHandler.post { res.error("SAVE_FAILED", e.message ?: "Save failed", null) }
+                }
+            }.start()
+            return
+        }
 
         if (requestCode == RINGTONE_PICKER_REQUEST_CODE) {
             val res = pendingResult
