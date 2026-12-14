@@ -1,9 +1,10 @@
-import 'dart:async';
+import "dart:async";
 
-import 'package:al_quran_v3/src/core/services/background_download_service.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:injectable/injectable.dart';
+import "package:al_quran_v3/src/core/services/background_download_service.dart";
+import "package:flutter/foundation.dart";
+import "package:flutter_bloc/flutter_bloc.dart";
+import "package:freezed_annotation/freezed_annotation.dart";
+import "package:injectable/injectable.dart";
 
 part 'audio_download_cubit.freezed.dart';
 part 'audio_download_cubit.g.dart';
@@ -37,6 +38,21 @@ abstract class AudioDownloadState with _$AudioDownloadState {
 class AudioDownloadCubit extends Cubit<AudioDownloadState> {
   final BackgroundDownloadService? _backgroundDownloadService;
   StreamSubscription<AudioDownloadSnapshot>? _bgSub;
+
+  /// Live map of surah IDs to per-surah download progress during parallel
+  /// bulk downloads (up to 3 active surahs at once).
+  final ValueNotifier<Map<int, double>> activeSurahProgressNotifier =
+      ValueNotifier<Map<int, double>>(const {});
+
+  /// Live map of surah IDs to completed ayah counts during parallel downloads.
+  final ValueNotifier<Map<int, int>> activeSurahDoneAyahsNotifier =
+      ValueNotifier<Map<int, int>>(const {});
+
+  Map<int, double> get activeSurahProgress =>
+      activeSurahProgressNotifier.value;
+
+  Map<int, int> get activeSurahDoneAyahs =>
+      activeSurahDoneAyahsNotifier.value;
 
   AudioDownloadCubit({BackgroundDownloadService? backgroundDownloadService})
     : _backgroundDownloadService = backgroundDownloadService,
@@ -75,6 +91,21 @@ class AudioDownloadCubit extends Cubit<AudioDownloadState> {
 
     switch (snapshot.status) {
       case "downloading":
+        activeSurahProgressNotifier.value = snapshot.activeSurahProgress.isNotEmpty
+            ? Map<int, double>.unmodifiable(snapshot.activeSurahProgress)
+            : (snapshot.surahNumber > 0
+                  ? Map<int, double>.unmodifiable({
+                      snapshot.surahNumber: snapshot.progress.clamp(0.0, 1.0),
+                    })
+                  : const {});
+        activeSurahDoneAyahsNotifier.value =
+            snapshot.activeSurahDoneAyahs.isNotEmpty
+            ? Map<int, int>.unmodifiable(snapshot.activeSurahDoneAyahs)
+            : (snapshot.surahNumber > 0 && !snapshot.isBulk
+                  ? Map<int, int>.unmodifiable({
+                      snapshot.surahNumber: snapshot.downloadedAyahs,
+                    })
+                  : const {});
         emit(
           state.copyWith(
             isDownloading: true,
@@ -98,6 +129,8 @@ class AudioDownloadCubit extends Cubit<AudioDownloadState> {
         );
         break;
       case "completed":
+        activeSurahProgressNotifier.value = const {};
+        activeSurahDoneAyahsNotifier.value = const {};
         emit(
           state.copyWith(
             isDownloading: false,
@@ -118,6 +151,8 @@ class AudioDownloadCubit extends Cubit<AudioDownloadState> {
         );
         break;
       case "cancelled":
+        activeSurahProgressNotifier.value = const {};
+        activeSurahDoneAyahsNotifier.value = const {};
         emit(
           state.copyWith(
             isDownloading: false,
@@ -136,6 +171,8 @@ class AudioDownloadCubit extends Cubit<AudioDownloadState> {
         );
         break;
       case "failed":
+        activeSurahProgressNotifier.value = const {};
+        activeSurahDoneAyahsNotifier.value = const {};
         emit(
           state.copyWith(
             isDownloading: false,
@@ -215,12 +252,51 @@ class AudioDownloadCubit extends Cubit<AudioDownloadState> {
     );
   }
 
+  void updateBulkParallelProgress({
+    required String reciterKey,
+    required String reciterName,
+    required int bulkCompletedSurahs,
+    required int bulkTotalSurahs,
+    required Map<int, double> activeSurahProgress,
+    Map<int, int> activeSurahDoneAyahs = const {},
+    required int primarySurahNumber,
+    required String primarySurahName,
+    required double overallProgress,
+  }) {
+    if (isClosed) return;
+    activeSurahProgressNotifier.value = Map<int, double>.unmodifiable(
+      activeSurahProgress,
+    );
+    activeSurahDoneAyahsNotifier.value = Map<int, int>.unmodifiable(
+      activeSurahDoneAyahs,
+    );
+    emit(
+      state.copyWith(
+        isDownloading: true,
+        isBulkDownloading: true,
+        reciterKey: reciterKey,
+        reciterName: reciterName,
+        surahNumber: primarySurahNumber,
+        surahName: primarySurahName,
+        progress: overallProgress.clamp(0.0, 1.0),
+        downloadedAyahs: activeSurahDoneAyahs[primarySurahNumber] ?? 0,
+        totalAyahs: 0,
+        bulkCompletedSurahs: bulkCompletedSurahs,
+        bulkTotalSurahs: bulkTotalSurahs,
+        errorMessage: null,
+        lastCancelled: false,
+      ),
+    );
+  }
+
   void finishDownload({
     bool cancelled = false,
     String? errorMessage,
     bool preserveBulkCounts = false,
   }) {
     if (isClosed) return;
+    activeSurahProgressNotifier.value = const {};
+    activeSurahDoneAyahsNotifier.value = const {};
     emit(
       state.copyWith(
         isDownloading: false,
@@ -258,6 +334,8 @@ class AudioDownloadCubit extends Cubit<AudioDownloadState> {
   @override
   Future<void> close() {
     _bgSub?.cancel();
+    activeSurahProgressNotifier.dispose();
+    activeSurahDoneAyahsNotifier.dispose();
     return super.close();
   }
 }

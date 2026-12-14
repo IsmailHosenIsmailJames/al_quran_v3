@@ -152,6 +152,8 @@ class QuranDownloadService : Service() {
             "bulkTotalSurahs" to 0,
             "lastCompletedSurahId" to 0,
             "completionTick" to 0,
+            "activeSurahProgress" to emptyMap<Int, Double>(),
+            "activeSurahDoneAyahs" to emptyMap<Int, Int>(),
             "error" to null
         )
 
@@ -260,6 +262,9 @@ class QuranDownloadService : Service() {
 
     private val activeMushafConns = ConcurrentHashMap<String, HttpURLConnection>()
     private val activeAudioConns = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+    @Volatile
+    private var activeAudioStopFlag: AtomicBoolean? = null
 
     @Volatile
     private var activeSetupConn: HttpURLConnection? = null
@@ -414,6 +419,7 @@ class QuranDownloadService : Service() {
 
             ACTION_CANCEL_AUDIO -> {
                 audioCancelled.set(true)
+                activeAudioStopFlag?.set(true)
                 cancelActiveAudioConnections()
                 if (!audioRunning.get()) {
                     updateAudioState {
@@ -567,6 +573,7 @@ class QuranDownloadService : Service() {
             flag.set(true)
         }
         audioCancelled.set(true)
+        activeAudioStopFlag?.set(true)
         setupCancelled.set(true)
         for (conn in activeMushafConns.values) {
             disconnectQuietly(conn)
@@ -619,6 +626,7 @@ class QuranDownloadService : Service() {
             flag.set(true)
         }
         audioCancelled.set(true)
+        activeAudioStopFlag?.set(true)
         setupCancelled.set(true)
         cancelSetupWatchdog()
         for (conn in activeMushafConns.values) {
@@ -810,191 +818,358 @@ class QuranDownloadService : Service() {
                 return
             }
 
-            var completedSurahs = 0
+            val completedSurahsCount = AtomicInteger(0)
             var lastNotifMs = 0L
             var lastNotifPct = -1
             val hostThrottles = ConcurrentHashMap<String, AudioDownloadThrottle>()
+            val activeSurahFracs = ConcurrentHashMap<Int, Double>()
+            val activeSurahNames = ConcurrentHashMap<Int, String>()
+            val activeSurahDoneAyahs = ConcurrentHashMap<Int, Int>()
+            val activeSurahTotalAyahs = ConcurrentHashMap<Int, Int>()
+            val nextSurahIndex = AtomicInteger(0)
+            val firstSurahError = AtomicReference<Throwable?>(null)
+            val jobCancelledOrFailed = AtomicBoolean(false)
+            activeAudioStopFlag = jobCancelledOrFailed
+            if (audioCancelled.get()) {
+                jobCancelledOrFailed.set(true)
+            }
+            val progressSyncLock = Any()
 
-            for (sIdx in 0 until totalSurahs) {
+            fun isJobStopped(): Boolean {
                 if (audioCancelled.get()) {
+                    jobCancelledOrFailed.set(true)
+                    return true
+                }
+                return jobCancelledOrFailed.get() || firstSurahError.get() != null
+            }
+
+            fun publishBulkAudioProgress(
+                surahId: Int,
+                surahName: String,
+                doneAyahs: Int,
+                versesCount: Int,
+                force: Boolean
+            ) {
+                synchronized(progressSyncLock) {
+                    val doneSurahs = completedSurahsCount.get()
+                    val inFlightSum = activeSurahFracs.values.sum()
+                    val overallFrac = ((doneSurahs + inFlightSum) / totalSurahs.toDouble())
+                        .coerceIn(0.0, 1.0)
+                    val pctDone = (overallFrac * 100).toInt().coerceIn(0, 100)
+                    val primaryId = activeSurahFracs.keys.minOrNull() ?: surahId
+                    val primaryName = activeSurahNames[primaryId] ?: surahName
+                    val primaryFrac = activeSurahFracs[primaryId] ?: 0.0
+                    val activeCount = activeSurahNames.size
+                    val displayName = if (isBulk && activeCount > 1) {
+                        "$primaryName (+${activeCount - 1})"
+                    } else {
+                        primaryName
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (force || now - lastNotifMs >= 250 || pctDone != lastNotifPct) {
+                        lastNotifMs = now
+                        lastNotifPct = pctDone
+                        val activeSnapshot = HashMap<Int, Double>(activeSurahFracs)
+                        val activeDoneSnapshot = HashMap<Int, Int>(activeSurahDoneAyahs)
+                        val primaryDoneAyahs = activeSurahDoneAyahs[primaryId] ?: doneAyahs
+                        val primaryTotalAyahs = activeSurahTotalAyahs[primaryId] ?: versesCount
+
+                        updateAudioState {
+                            it["status"] = "downloading"
+                            it["reciterKey"] = reciterKey
+                            it["reciterName"] = reciterName
+                            it["surahNumber"] = primaryId
+                            it["surahName"] = displayName
+                            it["progress"] = if (isBulk) overallFrac else primaryFrac
+                            it["downloadedAyahs"] = primaryDoneAyahs
+                            it["totalAyahs"] = if (isBulk) 0 else primaryTotalAyahs
+                            it["isBulk"] = isBulk
+                            it["bulkCompletedSurahs"] = doneSurahs
+                            it["bulkTotalSurahs"] = totalSurahs
+                            it["activeSurahProgress"] = activeSnapshot
+                            it["activeSurahDoneAyahs"] = activeDoneSnapshot
+                            it["error"] = null
+                        }
+
+                        val title = if (isBulk) {
+                            if (activeCount > 1) {
+                                "Downloading ($doneSurahs/$totalSurahs) • $activeCount active"
+                            } else {
+                                "Downloading $primaryName (${(doneSurahs + 1).coerceAtMost(totalSurahs)}/$totalSurahs)"
+                            }
+                        } else {
+                            "Downloading $primaryName"
+                        }
+                        val notifPct = if (isBulk) {
+                            pctDone
+                        } else {
+                            (primaryFrac * 100).toInt().coerceIn(0, 100)
+                        }
+                        val subtitle = if (!isBulk && primaryTotalAyahs > 0) {
+                            "$reciterName • Ayah $primaryDoneAyahs/$primaryTotalAyahs"
+                        } else if (!isBulk) {
+                            "$reciterName • $notifPct%"
+                        } else {
+                            "$reciterName • $pctDone%"
+                        }
+                        val notif = buildProgressNotification(
+                            notifId = NOTIF_ID_AUDIO,
+                            title = title,
+                            subtitle = subtitle,
+                            progressPercent = notifPct,
+                            indeterminate = false,
+                            cancelAction = ACTION_CANCEL_AUDIO,
+                            target = "audio"
+                        )
+                        promoteOrUpdateSlot(NOTIF_ID_AUDIO, notif)
+                    }
+                }
+            }
+
+            fun runSingleSurah(surahObj: JSONObject) {
+                if (isJobStopped()) {
                     throw DownloadCancelledException()
                 }
-
-                val surahObj = surahsArray.getJSONObject(sIdx)
                 val surahId = surahObj.getInt("id")
                 val surahName = surahObj.optString("name", "Surah $surahId")
+                val isContinuous = surahObj.optBoolean("isContinuous", false)
                 val versesCount = surahObj.optInt("versesCount", 1).coerceAtLeast(1)
                 val surahDir = surahObj.getString("surahDir")
                 val baseUrl = surahObj.getString("baseUrl").trimEnd('/')
 
                 File(surahDir).mkdirs()
 
-                val pendingAyahs = ArrayList<Int>(versesCount)
-                for (ayah in 1..versesCount) {
-                    val paddedAyah = ayah.toString().padStart(3, '0')
-                    val targetFile = File(surahDir, "$paddedAyah.mp3")
-                    if (!targetFile.exists() || targetFile.length() <= 0L) {
-                        pendingAyahs.add(ayah)
-                    }
-                }
-                val initialCompleted = versesCount - pendingAyahs.size
-                val initialSurahFrac = initialCompleted.toDouble() / versesCount.toDouble()
+                activeSurahNames[surahId] = surahName
+                activeSurahFracs[surahId] = 0.0
+                activeSurahDoneAyahs[surahId] = 0
+                activeSurahTotalAyahs[surahId] = if (isContinuous) 0 else versesCount
 
-                updateAudioState {
-                    it["status"] = "downloading"
-                    it["reciterKey"] = reciterKey
-                    it["reciterName"] = reciterName
-                    it["surahNumber"] = surahId
-                    it["surahName"] = surahName
-                    it["progress"] = initialSurahFrac
-                    it["downloadedAyahs"] = initialCompleted
-                    it["totalAyahs"] = versesCount
-                    it["isBulk"] = isBulk
-                    it["bulkCompletedSurahs"] = completedSurahs
-                    it["bulkTotalSurahs"] = totalSurahs
-                    it["error"] = null
-                }
+                try {
+                    if (isContinuous) {
+                        val continuousUrl = surahObj.getString("continuousUrl")
+                        val continuousFilePath = surahObj.getString("continuousFilePath")
+                        val targetFile = File(continuousFilePath)
+                        val tempFile = File("$continuousFilePath.tmp")
+                        targetFile.parentFile?.mkdirs()
 
-                if (pendingAyahs.isNotEmpty()) {
-                    val hostKey = try {
-                        Uri.parse(baseUrl).host?.lowercase(Locale.US) ?: ""
-                    } catch (_: Exception) {
-                        ""
-                    }
-                    val throttle = hostThrottles.getOrPut(hostKey) {
-                        AudioDownloadThrottle.forBaseUrl(baseUrl)
-                    }
+                        val alreadyValid = targetFile.exists() && targetFile.length() > 0L
+                        activeSurahFracs[surahId] = if (alreadyValid) 1.0 else 0.0
+                        publishBulkAudioProgress(surahId, surahName, 0, 0, force = true)
 
-                    val paddedSurah = surahId.toString().padStart(3, '0')
-                    val nextIndex = AtomicInteger(0)
-                    val completedCount = AtomicInteger(initialCompleted)
-                    val inFlightFractions = ConcurrentHashMap<Int, Double>()
-                    val firstError = AtomicReference<Throwable?>(null)
-                    val progressLock = Any()
+                        if (!alreadyValid) {
+                            val hostKey = try {
+                                Uri.parse(continuousUrl).host?.lowercase(Locale.US) ?: ""
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            val throttle = hostThrottles.getOrPut(hostKey) {
+                                AudioDownloadThrottle.forBaseUrl(continuousUrl)
+                            }
 
-                    fun publishAudioProgress(force: Boolean) {
-                        synchronized(progressLock) {
-                            val doneCount = completedCount.get().coerceIn(0, versesCount)
-                            val inFlightSum = inFlightFractions.values.sum()
-                            val surahFrac = ((doneCount + inFlightSum) / versesCount.toDouble())
-                                .coerceIn(0.0, 1.0)
-                            val overallFrac = if (isBulk) {
-                                (completedSurahs + surahFrac) / totalSurahs.toDouble()
+                            downloadAudioAyahAdaptive(
+                                url = continuousUrl,
+                                destFile = targetFile,
+                                tempFile = tempFile,
+                                throttle = throttle,
+                                cancelFlag = jobCancelledOrFailed,
+                                maxAttempts = 4
+                            ) { bytesRead, totalBytes ->
+                                val surahFrac = if (totalBytes > 0) {
+                                    (bytesRead.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                                } else {
+                                    0.0
+                                }
+                                activeSurahFracs[surahId] = surahFrac
+                                publishBulkAudioProgress(surahId, surahName, 0, 0, force = surahFrac >= 1.0)
+                            }
+                        }
+                    } else {
+                        val pendingAyahs = ArrayList<Int>(versesCount)
+                        for (ayah in 1..versesCount) {
+                            val paddedAyah = ayah.toString().padStart(3, '0')
+                            val targetFile = File(surahDir, "$paddedAyah.mp3")
+                            if (!targetFile.exists() || targetFile.length() <= 0L) {
+                                pendingAyahs.add(ayah)
+                            }
+                        }
+                        val initialCompleted = versesCount - pendingAyahs.size
+                        val initialSurahFrac = initialCompleted.toDouble() / versesCount.toDouble()
+
+                        activeSurahFracs[surahId] = initialSurahFrac
+                        activeSurahDoneAyahs[surahId] = initialCompleted
+                        activeSurahTotalAyahs[surahId] = versesCount
+                        publishBulkAudioProgress(surahId, surahName, initialCompleted, versesCount, force = true)
+
+                        if (pendingAyahs.isNotEmpty()) {
+                            val hostKey = try {
+                                Uri.parse(baseUrl).host?.lowercase(Locale.US) ?: ""
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            val throttle = hostThrottles.getOrPut(hostKey) {
+                                AudioDownloadThrottle.forBaseUrl(baseUrl)
+                            }
+
+                            val paddedSurah = surahId.toString().padStart(3, '0')
+                            val nextIndex = AtomicInteger(0)
+                            val completedCount = AtomicInteger(initialCompleted)
+                            val inFlightFractions = ConcurrentHashMap<Int, Double>()
+                            val firstAyahError = AtomicReference<Throwable?>(null)
+
+                            val workerCount = if (isBulk) {
+                                minOf(2, throttle.maxConcurrency).coerceAtMost(pendingAyahs.size)
                             } else {
-                                surahFrac
+                                throttle.maxConcurrency.coerceAtMost(pendingAyahs.size)
                             }
-                            val pctDone = (overallFrac * 100).toInt().coerceIn(0, 100)
-                            val now = System.currentTimeMillis()
-                            if (force || now - lastNotifMs >= 250 || pctDone != lastNotifPct) {
-                                lastNotifMs = now
-                                lastNotifPct = pctDone
-                                updateAudioState {
-                                    it["progress"] = surahFrac
-                                    it["downloadedAyahs"] = doneCount
-                                    it["totalAyahs"] = versesCount
-                                }
-                                val title = if (isBulk) {
-                                    "Downloading $surahName (${completedSurahs + 1}/$totalSurahs)"
-                                } else {
-                                    "Downloading $surahName"
-                                }
-                                val notifPct = if (isBulk) {
-                                    (surahFrac * 100).toInt().coerceIn(0, 100)
-                                } else {
-                                    pctDone
-                                }
-                                val subtitle = "$reciterName • Ayah $doneCount/$versesCount"
-                                val notif = buildProgressNotification(
-                                    notifId = NOTIF_ID_AUDIO,
-                                    title = title,
-                                    subtitle = subtitle,
-                                    progressPercent = notifPct,
-                                    indeterminate = false,
-                                    cancelAction = ACTION_CANCEL_AUDIO,
-                                    target = "audio"
-                                )
-                                promoteOrUpdateSlot(NOTIF_ID_AUDIO, notif)
-                            }
-                        }
-                    }
+                            val workerPool = Executors.newFixedThreadPool(workerCount)
+                            val latch = CountDownLatch(workerCount)
 
-                    publishAudioProgress(force = true)
+                            try {
+                                for (w in 0 until workerCount) {
+                                    workerPool.execute {
+                                        try {
+                                            while (!isJobStopped() && firstAyahError.get() == null) {
+                                                val idx = nextIndex.getAndIncrement()
+                                                if (idx >= pendingAyahs.size) break
+                                                val ayah = pendingAyahs[idx]
+                                                val paddedAyah = ayah.toString().padStart(3, '0')
+                                                val targetFile = File(surahDir, "$paddedAyah.mp3")
+                                                val tempFile = File(surahDir, "$paddedAyah.mp3.tmp")
+                                                val url = "$baseUrl/$paddedSurah$paddedAyah.mp3"
 
-                    val workerCount = throttle.maxConcurrency.coerceAtMost(pendingAyahs.size)
-                    val workerPool = Executors.newFixedThreadPool(workerCount)
-                    val latch = CountDownLatch(workerCount)
+                                                downloadAudioAyahAdaptive(
+                                                    url = url,
+                                                    destFile = targetFile,
+                                                    tempFile = tempFile,
+                                                    throttle = throttle,
+                                                    cancelFlag = jobCancelledOrFailed,
+                                                    maxAttempts = 4
+                                                ) { bytesRead, totalBytes ->
+                                                    val ayahFrac = if (totalBytes > 0) {
+                                                        (bytesRead.toDouble() / totalBytes.toDouble())
+                                                            .coerceIn(0.0, 1.0)
+                                                    } else {
+                                                        0.0
+                                                    }
+                                                    inFlightFractions[ayah] = ayahFrac
+                                                    val doneCount = completedCount.get().coerceIn(0, versesCount)
+                                                    val surahFrac = ((doneCount + inFlightFractions.values.sum()) / versesCount.toDouble())
+                                                        .coerceIn(0.0, 1.0)
+                                                    activeSurahFracs[surahId] = surahFrac
+                                                    activeSurahDoneAyahs[surahId] = doneCount
+                                                    publishBulkAudioProgress(surahId, surahName, doneCount, versesCount, force = false)
+                                                }
 
-                    try {
-                        for (w in 0 until workerCount) {
-                            workerPool.execute {
-                                try {
-                                    while (!audioCancelled.get() && firstError.get() == null) {
-                                        val idx = nextIndex.getAndIncrement()
-                                        if (idx >= pendingAyahs.size) break
-                                        val ayah = pendingAyahs[idx]
-                                        val paddedAyah = ayah.toString().padStart(3, '0')
-                                        val targetFile = File(surahDir, "$paddedAyah.mp3")
-                                        val tempFile = File(surahDir, "$paddedAyah.mp3.tmp")
-                                        val url = "$baseUrl/$paddedSurah$paddedAyah.mp3"
-
-                                        downloadAudioAyahAdaptive(
-                                            url = url,
-                                            destFile = targetFile,
-                                            tempFile = tempFile,
-                                            throttle = throttle,
-                                            cancelFlag = audioCancelled,
-                                            maxAttempts = 4
-                                        ) { bytesRead, totalBytes ->
-                                            val ayahFrac = if (totalBytes > 0) {
-                                                (bytesRead.toDouble() / totalBytes.toDouble())
+                                                inFlightFractions.remove(ayah)
+                                                val done = completedCount.incrementAndGet()
+                                                val surahFrac = ((done + inFlightFractions.values.sum()) / versesCount.toDouble())
                                                     .coerceIn(0.0, 1.0)
-                                            } else {
-                                                0.0
+                                                activeSurahFracs[surahId] = surahFrac
+                                                activeSurahDoneAyahs[surahId] = done
+                                                publishBulkAudioProgress(surahId, surahName, done, versesCount, force = done >= versesCount)
                                             }
-                                            inFlightFractions[ayah] = ayahFrac
-                                            publishAudioProgress(force = false)
+                                        } catch (t: Throwable) {
+                                            inFlightFractions.clear()
+                                            if (t !is DownloadCancelledException) {
+                                                if (firstAyahError.compareAndSet(null, t)) {
+                                                    jobCancelledOrFailed.set(true)
+                                                }
+                                            }
+                                        } finally {
+                                            latch.countDown()
                                         }
-
-                                        inFlightFractions.remove(ayah)
-                                        val done = completedCount.incrementAndGet()
-                                        publishAudioProgress(force = done >= versesCount)
                                     }
-                                } catch (t: Throwable) {
-                                    inFlightFractions.clear()
-                                    if (t !is DownloadCancelledException) {
-                                        firstError.compareAndSet(null, t)
-                                    }
-                                } finally {
-                                    latch.countDown()
                                 }
+                                latch.await()
+                            } finally {
+                                workerPool.shutdownNow()
+                            }
+
+                            if (audioCancelled.get()) {
+                                throw DownloadCancelledException()
+                            }
+                            firstAyahError.get()?.let { throw it }
+                            if (isJobStopped()) {
+                                throw DownloadCancelledException()
                             }
                         }
-                        latch.await()
-                    } finally {
-                        workerPool.shutdownNow()
                     }
 
-                    if (audioCancelled.get()) {
-                        throw DownloadCancelledException()
-                    }
-                    firstError.get()?.let { throw it }
-                } else {
-                    updateAudioState {
-                        it["progress"] = 1.0
-                        it["downloadedAyahs"] = versesCount
-                        it["totalAyahs"] = versesCount
-                    }
-                }
+                    activeSurahFracs.remove(surahId)
+                    activeSurahNames.remove(surahId)
+                    activeSurahDoneAyahs.remove(surahId)
+                    activeSurahTotalAyahs.remove(surahId)
 
-                completedSurahs++
-                val tick = audioCompletionCounter.incrementAndGet()
-                updateAudioState {
-                    it["bulkCompletedSurahs"] = completedSurahs
-                    it["lastCompletedSurahId"] = surahId
-                    it["completionTick"] = tick
+                    val doneSurahs = completedSurahsCount.incrementAndGet()
+                    val tick = audioCompletionCounter.incrementAndGet()
+                    synchronized(progressSyncLock) {
+                        val inFlightSum = activeSurahFracs.values.sum()
+                        val overallFrac = ((doneSurahs + inFlightSum) / totalSurahs.toDouble())
+                            .coerceIn(0.0, 1.0)
+                        val activeSnapshot = HashMap<Int, Double>(activeSurahFracs)
+                        val activeDoneSnapshot = HashMap<Int, Int>(activeSurahDoneAyahs)
+                        updateAudioState {
+                            if (isBulk) {
+                                it["progress"] = overallFrac
+                            } else {
+                                it["progress"] = 1.0
+                            }
+                            it["bulkCompletedSurahs"] = doneSurahs
+                            it["lastCompletedSurahId"] = surahId
+                            it["completionTick"] = tick
+                            it["activeSurahProgress"] = activeSnapshot
+                            it["activeSurahDoneAyahs"] = activeDoneSnapshot
+                        }
+                    }
+                } finally {
+                    activeSurahFracs.remove(surahId)
+                    activeSurahNames.remove(surahId)
+                    activeSurahDoneAyahs.remove(surahId)
+                    activeSurahTotalAyahs.remove(surahId)
                 }
             }
 
+            val parallelSurahs = if (isBulk) minOf(3, totalSurahs) else 1
+            if (parallelSurahs <= 1) {
+                for (sIdx in 0 until totalSurahs) {
+                    runSingleSurah(surahsArray.getJSONObject(sIdx))
+                }
+            } else {
+                val surahPool = Executors.newFixedThreadPool(parallelSurahs)
+                val surahLatch = CountDownLatch(parallelSurahs)
+                try {
+                    for (p in 0 until parallelSurahs) {
+                        surahPool.execute {
+                            try {
+                                while (!isJobStopped()) {
+                                    val sIdx = nextSurahIndex.getAndIncrement()
+                                    if (sIdx >= totalSurahs) break
+                                    runSingleSurah(surahsArray.getJSONObject(sIdx))
+                                }
+                            } catch (t: Throwable) {
+                                if (t !is DownloadCancelledException) {
+                                    firstSurahError.compareAndSet(null, t)
+                                    jobCancelledOrFailed.set(true)
+                                }
+                            } finally {
+                                surahLatch.countDown()
+                            }
+                        }
+                    }
+                    surahLatch.await()
+                } finally {
+                    surahPool.shutdownNow()
+                }
+                if (audioCancelled.get()) {
+                    throw DownloadCancelledException()
+                }
+                firstSurahError.get()?.let {
+                    if (it is Exception) throw it else throw IOException(it.message, it)
+                }
+            }
+
+            val completedSurahs = completedSurahsCount.get()
             val finalTick = audioCompletionCounter.incrementAndGet()
             updateAudioState {
                 it["status"] = "completed"
@@ -1006,6 +1181,8 @@ class QuranDownloadService : Service() {
                 it["bulkCompletedSurahs"] = completedSurahs
                 it["bulkTotalSurahs"] = totalSurahs
                 it["completionTick"] = finalTick
+                it["activeSurahProgress"] = emptyMap<Int, Double>()
+                it["activeSurahDoneAyahs"] = emptyMap<Int, Int>()
                 it["error"] = null
             }
 
@@ -1030,6 +1207,8 @@ class QuranDownloadService : Service() {
                 it["progress"] = 0.0
                 it["isBulk"] = false
                 it["completionTick"] = tick
+                it["activeSurahProgress"] = emptyMap<Int, Double>()
+                it["activeSurahDoneAyahs"] = emptyMap<Int, Int>()
                 it["error"] = null
             }
         } catch (e: Exception) {
@@ -1041,10 +1220,20 @@ class QuranDownloadService : Service() {
                     it["progress"] = 0.0
                     it["isBulk"] = false
                     it["completionTick"] = tick
+                    it["activeSurahProgress"] = emptyMap<Int, Double>()
+                    it["activeSurahDoneAyahs"] = emptyMap<Int, Int>()
                     it["error"] = null
                 }
             } else {
-                val msg = "Download failed. Please check your internet connection."
+                val msg = when (e) {
+                    is HttpStatusException -> if (e.code == 404 || e.code == 410) {
+                        "Recitation audio file not found on server (HTTP ${e.code})."
+                    } else {
+                        "Server error (HTTP ${e.code}). Please try again."
+                    }
+                    is RateLimitedException -> "Server rate limit reached. Please wait a moment and try again."
+                    else -> "Download failed. Please check your internet connection."
+                }
                 val tick = audioCompletionCounter.incrementAndGet()
                 updateAudioState {
                     it["status"] = "failed"
@@ -1052,6 +1241,8 @@ class QuranDownloadService : Service() {
                     it["progress"] = 0.0
                     it["isBulk"] = false
                     it["completionTick"] = tick
+                    it["activeSurahProgress"] = emptyMap<Int, Double>()
+                    it["activeSurahDoneAyahs"] = emptyMap<Int, Int>()
                     it["error"] = msg
                 }
                 showResultNotification(
@@ -1063,6 +1254,7 @@ class QuranDownloadService : Service() {
                 )
             }
         } finally {
+            activeAudioStopFlag = null
             val conns = activeAudioConns.toList()
             activeAudioConns.clear()
             conns.forEach { disconnectQuietly(it) }
@@ -1090,12 +1282,13 @@ class QuranDownloadService : Service() {
                     throw DownloadCancelledException()
                 }
                 val step = stepsArray.getJSONObject(i)
+                val stepId = step.optString("id", "")
                 val stepIndex = step.optInt("stepIndex", 0)
                 val label = step.optString("label", "Downloading resources...")
                 val primaryUrl = step.getString("primaryUrl")
                 val fallbackUrl = step.optString("fallbackUrl", "")
                 val destPath = step.getString("destPath")
-                val isOptional = step.optBoolean("optional", false)
+                val isOptional = step.optBoolean("optional", false) || stepId == "segments"
 
                 val destFile = File(destPath)
                 destFile.parentFile?.mkdirs()
@@ -1975,7 +2168,8 @@ class QuranDownloadService : Service() {
                 val isFastCdn = host == "verses.quran.foundation" ||
                     host == "mirrors.quranicaudio.com" ||
                     host == "cdn.islamic.network" ||
-                    host == "download.quranicaudio.com"
+                    host == "download.quranicaudio.com" ||
+                    host.endsWith(".r2.dev")
                 return if (isFastCdn) {
                     AudioDownloadThrottle(
                         maxConcurrency = 5,
@@ -1985,9 +2179,9 @@ class QuranDownloadService : Service() {
                     )
                 } else {
                     AudioDownloadThrottle(
-                        maxConcurrency = 3,
-                        baseIntervalMs = 150L,
-                        jitterMs = 75L,
+                        maxConcurrency = 4,
+                        baseIntervalMs = 120L,
+                        jitterMs = 60L,
                         maxIntervalMs = 2_000L
                     )
                 }

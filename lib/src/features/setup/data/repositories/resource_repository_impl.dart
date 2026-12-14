@@ -231,7 +231,7 @@ class ResourceRepositoryImpl implements IResourceRepository {
         "primaryUrl": segUrls.primary,
         "fallbackUrl": segUrls.fallback,
         "destPath": segmentsDest,
-        "optional": false,
+        "optional": true,
       });
     }
 
@@ -588,11 +588,10 @@ class ResourceRepositoryImpl implements IResourceRepository {
           emitProgress(1.0, "Word-by-Word data (Not applicable)", 2);
         }
 
-        // Step 3: Audio Segments
-        bool success4 = true;
+        // Step 3: Audio Segments (non-blocking: deferred to Play if unavailable)
         if (segmentsUrl.trim().isNotEmpty) {
           emitProgress(0.0, "Downloading Audio Segments", 3);
-          success4 = await SegmentedResourcesManager.downloadResources(
+          await SegmentedResourcesManager.downloadResources(
             null,
             segmentsUrl,
             onProgress: (perc, name) => emitProgress(perc, name, 3),
@@ -609,7 +608,7 @@ class ResourceRepositoryImpl implements IResourceRepository {
             );
         emitProgress(1.0, "Location Data Downloaded", 4);
 
-        if (success1 && success2 && success3 && success4 && success5) {
+        if (success1 && success2 && success3 && success5) {
           if (Hive.isBoxOpen("user")) {
             final userBox = Hive.box("user");
             await userBox.put("app_language", config.appLanguageCode);

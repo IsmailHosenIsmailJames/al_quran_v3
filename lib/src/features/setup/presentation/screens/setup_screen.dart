@@ -107,7 +107,11 @@ class _SetupScreenContentState extends State<_SetupScreenContent> {
     _isProgressDialogOpen = true;
     final setupBloc = context.read<SetupBloc>();
     final downloadCubit = context.read<DownloadCubit>();
-    final segmentsUrl = context.read<ReciterCubit>().state.segmentsUrl ?? "";
+    final segmentsUrl =
+        context.read<ReciterCubit>().state.activeSegmentsUrl(
+          ReciterCubit.currentPlaybackMode,
+        ) ??
+        "";
 
     showDialog<void>(
       context: context,
@@ -145,7 +149,11 @@ class _SetupScreenContentState extends State<_SetupScreenContent> {
       return;
     }
 
-    final segmentsUrl = context.read<ReciterCubit>().state.segmentsUrl ?? "";
+    final segmentsUrl =
+        context.read<ReciterCubit>().state.activeSegmentsUrl(
+          ReciterCubit.currentPlaybackMode,
+        ) ??
+        "";
     _openProgressDialog(context);
 
     downloadCubit.startDownload(

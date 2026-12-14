@@ -23,7 +23,7 @@ class AdaptiveHostPolicy {
 
   factory AdaptiveHostPolicy.forBaseUrl(String baseUrl) {
     final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? "";
-    if (_fastCdnHosts.contains(host)) {
+    if (_fastCdnHosts.contains(host) || host.endsWith(".r2.dev")) {
       return const AdaptiveHostPolicy(
         maxConcurrency: 5,
         baseInterval: Duration(milliseconds: 25),

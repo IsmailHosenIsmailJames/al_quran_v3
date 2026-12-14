@@ -55,6 +55,8 @@ class AudioDownloadSnapshot {
   final int bulkTotalSurahs;
   final int lastCompletedSurahId;
   final int completionTick;
+  final Map<int, double> activeSurahProgress;
+  final Map<int, int> activeSurahDoneAyahs;
   final String? error;
 
   const AudioDownloadSnapshot({
@@ -71,6 +73,8 @@ class AudioDownloadSnapshot {
     this.bulkTotalSurahs = 0,
     this.lastCompletedSurahId = 0,
     this.completionTick = 0,
+    this.activeSurahProgress = const {},
+    this.activeSurahDoneAyahs = const {},
     this.error,
   });
 
@@ -78,6 +82,28 @@ class AudioDownloadSnapshot {
 
   factory AudioDownloadSnapshot.fromMap(Map<dynamic, dynamic>? raw) {
     if (raw == null) return const AudioDownloadSnapshot();
+    final Map<int, double> parsedActive = {};
+    final rawActive = raw["activeSurahProgress"];
+    if (rawActive is Map) {
+      for (final entry in rawActive.entries) {
+        final id = int.tryParse(entry.key.toString());
+        final frac = (entry.value as num?)?.toDouble();
+        if (id != null && frac != null) {
+          parsedActive[id] = frac.clamp(0.0, 1.0);
+        }
+      }
+    }
+    final Map<int, int> parsedDoneAyahs = {};
+    final rawDoneAyahs = raw["activeSurahDoneAyahs"];
+    if (rawDoneAyahs is Map) {
+      for (final entry in rawDoneAyahs.entries) {
+        final id = int.tryParse(entry.key.toString());
+        final count = (entry.value as num?)?.toInt();
+        if (id != null && count != null) {
+          parsedDoneAyahs[id] = count;
+        }
+      }
+    }
     return AudioDownloadSnapshot(
       status: raw["status"]?.toString() ?? "idle",
       reciterKey: raw["reciterKey"]?.toString() ?? "",
@@ -93,6 +119,8 @@ class AudioDownloadSnapshot {
       lastCompletedSurahId:
           (raw["lastCompletedSurahId"] as num?)?.toInt() ?? 0,
       completionTick: (raw["completionTick"] as num?)?.toInt() ?? 0,
+      activeSurahProgress: parsedActive,
+      activeSurahDoneAyahs: parsedDoneAyahs,
       error: raw["error"]?.toString(),
     );
   }
@@ -163,6 +191,9 @@ class AudioSurahDownloadTarget {
   final int versesCount;
   final String surahDir;
   final String baseUrl;
+  final bool isContinuous;
+  final String? continuousUrl;
+  final String? continuousFilePath;
 
   const AudioSurahDownloadTarget({
     required this.id,
@@ -170,6 +201,9 @@ class AudioSurahDownloadTarget {
     required this.versesCount,
     required this.surahDir,
     required this.baseUrl,
+    this.isContinuous = false,
+    this.continuousUrl,
+    this.continuousFilePath,
   });
 
   Map<String, dynamic> toJson() => {
@@ -178,6 +212,9 @@ class AudioSurahDownloadTarget {
     "versesCount": versesCount,
     "surahDir": surahDir,
     "baseUrl": baseUrl,
+    "isContinuous": isContinuous,
+    if (continuousUrl != null) "continuousUrl": continuousUrl,
+    if (continuousFilePath != null) "continuousFilePath": continuousFilePath,
   };
 }
 
