@@ -7,6 +7,7 @@ import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/player_position_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/widgets/audio_controller_ui.dart";
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
@@ -92,6 +93,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
       ItemPositionsListener.create();
 
   StreamSubscription? _ayahKeyCubitSubscription;
+  StreamSubscription? _playerPositionSubscription;
   StreamSubscription? _ayahScrollInfoSubscription;
   String? _scrolledAyahOnAudioPlay;
   int? _lastScrolledPageIndex;
@@ -142,8 +144,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
   int _getInitialAyahIndex() {
     final String? candidate =
         widget.toScrollKey ??
-        ((AudioPlayerManager.hasActivePlayer &&
-                AudioPlayerManager.audioPlayer.currentIndex != null)
+        (AudioPlayerManager.hasActivePlayer
             ? context.read<AyahKeyCubit>().state.current
             : null);
     if (candidate != null && candidate.isNotEmpty) {
@@ -156,8 +157,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
   int _getInitialPageIndex() {
     final String? candidate =
         widget.toScrollKey ??
-        ((AudioPlayerManager.hasActivePlayer &&
-                AudioPlayerManager.audioPlayer.currentIndex != null)
+        (AudioPlayerManager.hasActivePlayer
             ? context.read<AyahKeyCubit>().state.current
             : null);
     if (candidate != null && candidate.isNotEmpty) {
@@ -417,6 +417,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     _historyDebounceTimer?.cancel();
     _stopContinuousAutoScroll();
     _ayahKeyCubitSubscription?.cancel();
+    _playerPositionSubscription?.cancel();
     _ayahScrollInfoSubscription?.cancel();
     _readerFocusNode.dispose();
     try {
@@ -504,12 +505,19 @@ class _QuranScriptViewState extends State<QuranScriptView> {
       final audioUiState = context.read<AudioUiCubit>().state;
       final bool isInsidePlayer =
           audioUiState.showUi && audioUiState.isInsideQuranPlayer;
+      final bool isPreamble =
+          context.read<PlayerPositionCubit>().state.isPreambleActive;
       if (isInsidePlayer) {
-        context.read<AyahToHighlight>().changeAyah(event.current);
+        if (isPreamble) {
+          context.read<AyahToHighlight>().clear();
+        } else {
+          context.read<AyahToHighlight>().changeAyah(event.current);
+        }
       }
 
       if (!context.read<QuranViewCubit>().state.scrollWithRecitation ||
-          !isInsidePlayer) {
+          !isInsidePlayer ||
+          isPreamble) {
         return;
       }
 
@@ -517,6 +525,33 @@ class _QuranScriptViewState extends State<QuranScriptView> {
       _scrollCurrentModeToAyahKey(event.current);
       _scrolledAyahOnAudioPlay = event.current;
     });
+
+    _playerPositionSubscription = context
+        .read<PlayerPositionCubit>()
+        .stream
+        .distinct((prev, curr) => prev.isPreambleActive == curr.isPreambleActive)
+        .listen((posState) {
+          if (!mounted || !AudioPlayerManager.hasActivePlayer) return;
+          final audioUiState = context.read<AudioUiCubit>().state;
+          final bool isInsidePlayer =
+              audioUiState.showUi && audioUiState.isInsideQuranPlayer;
+          if (!isInsidePlayer) return;
+
+          if (posState.isPreambleActive) {
+            context.read<AyahToHighlight>().clear();
+            return;
+          }
+
+          final currentAyah = context.read<AyahKeyCubit>().state.current;
+          if (currentAyah.isEmpty) return;
+          context.read<AyahToHighlight>().changeAyah(currentAyah);
+
+          if (context.read<QuranViewCubit>().state.scrollWithRecitation &&
+              _scrolledAyahOnAudioPlay != currentAyah) {
+            _scrollCurrentModeToAyahKey(currentAyah);
+            _scrolledAyahOnAudioPlay = currentAyah;
+          }
+        });
 
     final String initialAyah = widget.toScrollKey ?? widget.startKey;
     final int initialSurahNumber =
@@ -539,8 +574,7 @@ class _QuranScriptViewState extends State<QuranScriptView> {
       if (targetAyah != null) {
         context.read<AyahToHighlight>().changeAyah(targetAyah);
         _scrollCurrentModeToAyahKey(targetAyah, duration: Duration.zero);
-      } else if (AudioPlayerManager.hasActivePlayer &&
-          AudioPlayerManager.audioPlayer.currentIndex != null) {
+      } else if (AudioPlayerManager.hasActivePlayer) {
         final currentPlayingAyah = context.read<AyahKeyCubit>().state.current;
         if (currentPlayingAyah.isNotEmpty &&
             ayahsList.contains(currentPlayingAyah)) {

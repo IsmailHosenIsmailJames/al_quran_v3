@@ -2,6 +2,7 @@ import "package:al_quran_v3/src/features/audio/data/models/audio_controller_ui_m
 import "package:al_quran_v3/src/features/audio/data/models/audio_player_position_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:al_quran_v3/src/features/audio/domain/utils/segment_highlight_helper.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
@@ -57,59 +58,87 @@ class ActiveWordHighlightBuilder extends StatelessWidget {
           return builder(context, null, null);
         }
 
-        return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
+        return BlocBuilder<PlayerPositionCubit, AudioPlayerPositionModel>(
           buildWhen: (prev, curr) =>
-              prev.current != curr.current &&
-              (_matches(prev.current) || _matches(curr.current)),
-          builder: (context, ayahKeyState) {
-            final String? activeAyahKey = _matches(ayahKeyState.current)
-                ? ayahKeyState.current
-                : null;
-
-            if (activeAyahKey == null || !enableWordHighlight) {
-              return builder(context, activeAyahKey, null);
+              prev.isPreambleActive != curr.isPreambleActive,
+          builder: (context, posState) {
+            if (posState.isPreambleActive) {
+              return builder(context, null, null);
             }
 
-            return BlocBuilder<ReciterCubit, ReciterInfoModel>(
+            return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
               buildWhen: (prev, curr) =>
-                  prev.link != curr.link ||
-                  prev.hasWordSegments != curr.hasWordSegments ||
-                  prev.isDownloading != curr.isDownloading,
-              builder: (context, reciterState) {
-                final List<List>? segments = reciterState.hasWordSegments
-                    ? context.read<ReciterCubit>().getAyahSegments(
-                        activeAyahKey,
-                      )
+                  prev.current != curr.current &&
+                  (_matches(prev.current) || _matches(curr.current)),
+              builder: (context, ayahKeyState) {
+                final String? activeAyahKey = _matches(ayahKeyState.current)
+                    ? ayahKeyState.current
                     : null;
 
-                if (segments == null) {
+                if (activeAyahKey == null || !enableWordHighlight) {
                   return builder(context, activeAyahKey, null);
                 }
 
-                return BlocBuilder<
-                  PlayerPositionCubit,
-                  AudioPlayerPositionModel
-                >(
-                  buildWhen: (previous, current) {
-                    final prevWord = findActiveWordKeyForSegments(
-                      currentAyahKey: activeAyahKey,
-                      segments: segments,
-                      position: previous.currentDuration,
+                return BlocBuilder<ReciterCubit, ReciterInfoModel>(
+                  buildWhen: (prev, curr) =>
+                      prev.link != curr.link ||
+                      prev.continuousSlug != curr.continuousSlug ||
+                      prev.segmentsUrl != curr.segmentsUrl ||
+                      prev.surahSegmentsUrl != curr.surahSegmentsUrl ||
+                      prev.isDownloading != curr.isDownloading,
+                  builder: (context, reciterState) {
+                    final mode =
+                        AudioPlayerManager.effectiveSegmentPlaybackMode;
+                    final List<List>? segments =
+                        reciterState.hasWordSegmentsForMode(mode)
+                        ? context.read<ReciterCubit>().getAyahSegments(
+                            activeAyahKey,
+                            modeOverride: mode,
+                          )
+                        : null;
+
+                    if (segments == null) {
+                      return builder(context, activeAyahKey, null);
+                    }
+
+                    return BlocBuilder<
+                      PlayerPositionCubit,
+                      AudioPlayerPositionModel
+                    >(
+                      buildWhen: (previous, current) {
+                        final prevPos =
+                            (previous.currentDuration ?? Duration.zero) +
+                            Duration(milliseconds: previous.wordSegmentOffsetMs);
+                        final nextPos =
+                            (current.currentDuration ?? Duration.zero) +
+                            Duration(milliseconds: current.wordSegmentOffsetMs);
+                        final prevWord = findActiveWordKeyForSegments(
+                          currentAyahKey: activeAyahKey,
+                          segments: segments,
+                          position: prevPos,
+                        );
+                        final nextWord = findActiveWordKeyForSegments(
+                          currentAyahKey: activeAyahKey,
+                          segments: segments,
+                          position: nextPos,
+                        );
+                        return prevWord != nextWord;
+                      },
+                      builder: (context, positionState) {
+                        final effectivePos =
+                            (positionState.currentDuration ?? Duration.zero) +
+                            Duration(
+                              milliseconds: positionState.wordSegmentOffsetMs,
+                            );
+                        final String? activeWordKey =
+                            findActiveWordKeyForSegments(
+                              currentAyahKey: activeAyahKey,
+                              segments: segments,
+                              position: effectivePos,
+                            );
+                        return builder(context, activeAyahKey, activeWordKey);
+                      },
                     );
-                    final nextWord = findActiveWordKeyForSegments(
-                      currentAyahKey: activeAyahKey,
-                      segments: segments,
-                      position: current.currentDuration,
-                    );
-                    return prevWord != nextWord;
-                  },
-                  builder: (context, positionState) {
-                    final String? activeWordKey = findActiveWordKeyForSegments(
-                      currentAyahKey: activeAyahKey,
-                      segments: segments,
-                      position: positionState.currentDuration,
-                    );
-                    return builder(context, activeAyahKey, activeWordKey);
                   },
                 );
               },

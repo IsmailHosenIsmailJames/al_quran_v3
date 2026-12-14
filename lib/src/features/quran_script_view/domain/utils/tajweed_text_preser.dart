@@ -1,3 +1,6 @@
+import "dart:async";
+
+import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/word_by_word_function.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/tajweed_rules.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/utils/show_popup_word_function.dart";
@@ -86,6 +89,9 @@ Future<void> openWordPopupForAyah({
     wordCount - 1,
     (index) => "$surahNumber:$ayahNumber:${index + 1}",
   );
+  final int safeIndex = tappedIndex.clamp(0, wordsKey.length - 1);
+  unawaited(AudioPlayerManager.playWord(wordsKey[safeIndex]));
+
   final wordByWordList =
       await WordByWordFunction.getAyahWordByWordData(
         "$surahNumber:$ayahNumber",
@@ -95,8 +101,9 @@ Future<void> openWordPopupForAyah({
   showPopupWordFunction(
     context: context,
     wordKeys: wordsKey,
-    initWordIndex: tappedIndex.clamp(0, wordsKey.length - 1),
+    initWordIndex: safeIndex,
     wordByWordList: wordByWordList,
+    autoPlayWord: false,
   );
 }
 

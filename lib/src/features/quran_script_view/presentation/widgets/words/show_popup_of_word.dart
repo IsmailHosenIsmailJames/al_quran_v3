@@ -1,8 +1,11 @@
+import "dart:async";
+
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/word_by_word_function.dart";
 import "package:al_quran_v3/src/features/quran_script_view/data/processor/script_processor.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
@@ -179,31 +182,72 @@ class _ShowPopupOfWordState extends State<ShowPopupOfWord> {
                           },
                         ),
                       const Gap(15),
-                      BlocBuilder<WordPlayingStateCubit, String?>(
-                        builder: (context, playingWordKey) {
-                          final isThisPlaying =
-                              playingWordKey == widget.wordKeys[index];
-                          return OutlinedButton.icon(
-                            style: IconButton.styleFrom(
-                              backgroundColor: themeState.primary.withValues(
-                                alpha: 0.05,
-                              ),
-                              foregroundColor: themeState.primary,
-                            ),
-                            onPressed: () {
-                              AudioPlayerManager.playWord(
-                                widget.wordKeys[index],
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          BlocBuilder<WordPlayingStateCubit, String?>(
+                            builder: (context, playingWordKey) {
+                              final isThisPlaying =
+                                  playingWordKey == widget.wordKeys[index];
+                              return OutlinedButton.icon(
+                                style: IconButton.styleFrom(
+                                  backgroundColor: themeState.primary
+                                      .withValues(alpha: 0.05),
+                                  foregroundColor: themeState.primary,
+                                ),
+                                onPressed: () {
+                                  AudioPlayerManager.playWord(
+                                    widget.wordKeys[index],
+                                  );
+                                },
+                                label: Text(
+                                  AppLocalizations.of(context).playAudio,
+                                ),
+                                icon: Icon(
+                                  isThisPlaying
+                                      ? Icons.pause_circle_outline_rounded
+                                      : Icons.play_circle_outline_rounded,
+                                  size: 26,
+                                ),
                               );
                             },
-                            label: Text(AppLocalizations.of(context).playAudio),
-                            icon: Icon(
-                              isThisPlaying
-                                  ? Icons.pause_circle_outline_rounded
-                                  : Icons.play_circle_outline_rounded,
-                              size: 28,
+                          ),
+                          if (context
+                                  .read<ReciterCubit>()
+                                  .state
+                                  .supportsContinuous ||
+                              context
+                                  .read<ReciterCubit>()
+                                  .state
+                                  .normalizedLink
+                                  .isNotEmpty)
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: themeState.primary.withValues(
+                                  alpha: 0.14,
+                                ),
+                                foregroundColor: themeState.primary,
+                              ),
+                              onPressed: () {
+                                final key = widget.wordKeys[index];
+                                final parentContext = context;
+                                Navigator.pop(parentContext);
+                                unawaited(
+                                  AudioPlayerManager.seekToWordKey(
+                                    key,
+                                    isInsideQuran: true,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.graphic_eq_rounded,
+                                size: 20,
+                              ),
+                              label: const Text("Play from here"),
                             ),
-                          );
-                        },
+                        ],
                       ),
                     ],
                   ),

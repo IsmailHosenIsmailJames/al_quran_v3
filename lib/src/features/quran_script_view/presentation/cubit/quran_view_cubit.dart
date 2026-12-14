@@ -1,5 +1,6 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/utils/navigator_key.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_state.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/quran_script_function.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
@@ -72,6 +73,15 @@ class QuranViewCubit extends Cubit<QuranViewState> {
           playbackSpeed: Hive.box(
             "user",
           ).get("playback_speed", defaultValue: 1.0),
+          audioPlaybackMode: AudioPlaybackMode.fromStorage(
+            Hive.box("user").get(
+              "audio_playback_mode",
+              defaultValue: AudioPlaybackMode.continuous.name,
+            ),
+          ),
+          includeSurahPreamble: Hive.box(
+            "user",
+          ).get("include_surah_preamble", defaultValue: true),
           useTajweedOnUthmani: Hive.box("user").get(
             "use_tajweed_on_uthmani",
             defaultValue: Hive.box(
@@ -154,6 +164,8 @@ class QuranViewCubit extends Cubit<QuranViewState> {
     bool? scrollWithRecitation,
     bool? useAudioStream,
     double? playbackSpeed,
+    AudioPlaybackMode? audioPlaybackMode,
+    bool? includeSurahPreamble,
   }) {
     // if all are false, show toast that must be selected one
     QuranViewState newState = state.copyWith(
@@ -168,6 +180,8 @@ class QuranViewCubit extends Cubit<QuranViewState> {
       scrollWithRecitation: scrollWithRecitation ?? state.scrollWithRecitation,
       useAudioStream: useAudioStream ?? state.useAudioStream,
       playbackSpeed: playbackSpeed ?? state.playbackSpeed,
+      audioPlaybackMode: audioPlaybackMode ?? state.audioPlaybackMode,
+      includeSurahPreamble: includeSurahPreamble ?? state.includeSurahPreamble,
     );
     if (newState.hideWordByWord == true &&
         newState.hideTranslation == true &&
@@ -210,6 +224,12 @@ class QuranViewCubit extends Cubit<QuranViewState> {
     }
     if (playbackSpeed != null) {
       Hive.box("user").put("playback_speed", playbackSpeed);
+    }
+    if (audioPlaybackMode != null) {
+      Hive.box("user").put("audio_playback_mode", audioPlaybackMode.name);
+    }
+    if (includeSurahPreamble != null) {
+      Hive.box("user").put("include_surah_preamble", includeSurahPreamble);
     }
 
     emit(newState);

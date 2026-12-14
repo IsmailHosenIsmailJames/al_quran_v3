@@ -1,6 +1,6 @@
 import "dart:async";
 import "dart:developer";
-import "dart:io";
+import "dart:math" as math;
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/audio/audio_session_coordinator.dart";
@@ -9,12 +9,16 @@ import "package:al_quran_v3/src/core/audio/quran_audio_handler.dart";
 import "package:al_quran_v3/src/core/di/injection.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meaning_of_surah.dart";
 import "package:al_quran_v3/src/core/resources/quran_resources/meta/meta_data_surah.dart";
-import "package:al_quran_v3/src/core/services/background_download_service.dart";
-import "package:al_quran_v3/src/core/services/platform_services.dart";
 import "package:al_quran_v3/src/core/utils/navigator_key.dart";
+import "package:al_quran_v3/src/features/audio/data/models/audio_player_position_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
-import "package:al_quran_v3/src/features/audio/data/player/adaptive_audio_downloader.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_download_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_storage_helper.dart";
+import "package:al_quran_v3/src/features/audio/data/player/continuous_playback_engine.dart";
+import "package:al_quran_v3/src/features/audio/data/player/playback_resume_store.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
+import "package:al_quran_v3/src/features/audio/domain/utils/segment_highlight_helper.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_download_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_loop_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_sleep_timer_cubit.dart";
@@ -25,20 +29,26 @@ import "package:al_quran_v3/src/features/audio/presentation/cubit/player_state_c
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/screens/audio_download_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/quran_script_function.dart";
+import "package:al_quran_v3/src/features/quran_resources/data/utils/segmented_resources_manager.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/gen_ayahs_key.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/word_playing_state_cubit.dart";
 import "package:al_quran_v3/src/features/surah_list/data/models/surah_info_model.dart";
-import "package:dio/dio.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:flutter/foundation.dart";
-import "package:hive_ce/hive.dart";
-import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:fluttertoast/fluttertoast.dart";
+import "package:hive_ce/hive.dart";
 import "package:just_audio/just_audio.dart";
-import "package:path/path.dart";
+import "package:material_ui/material_ui.dart";
 
+/// Central coordinator for Quran audio playback across both Hybrid modes:
+/// - **Continuous Surah Mode** (`.m4a` + `surah_segments.json.txt` on Cloudflare R2)
+/// - **Ayah-by-Ayah Mode** (`.mp3` per ayah on EveryAyah/Quran.com)
+///
+/// Storage & path logic lives in [AudioStorageHelper], downloads in
+/// [AudioDownloadManager], resume persistence in [PlaybackResumeStore], and
+/// continuous source planning in [ContinuousPlaybackEngine].
 class AudioPlayerManager {
   static const String _ownerId = "quran";
 
@@ -53,43 +63,80 @@ class AudioPlayerManager {
   static bool get hasActivePlayer =>
       _audioPlayer != null && _audioPlayer!.audioSource != null;
 
-  static final Dio _downloadDio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 20),
-      receiveTimeout: const Duration(seconds: 60),
-      sendTimeout: const Duration(seconds: 60),
-      headers: const {
-        "User-Agent": "AlQuranApp/4.5",
-        "Connection": "keep-alive",
-      },
-    ),
+  // Forwarding getters & methods for download/storage compatibility
+  static String? get lastDownloadError => AudioDownloadManager.lastDownloadError;
+  static bool get lastDownloadCancelled =>
+      AudioDownloadManager.lastDownloadCancelled;
+  static bool get isBulkDownloading => AudioDownloadManager.isBulkDownloading;
+  static int get bulkCompletedSurahs =>
+      AudioDownloadManager.bulkCompletedSurahs;
+  static int get bulkTotalSurahs => AudioDownloadManager.bulkTotalSurahs;
+
+  static String reciterStorageKey(
+    ReciterInfoModel reciter, {
+    AudioPlaybackMode? mode,
+  }) => AudioStorageHelper.reciterStorageKey(reciter, mode: mode);
+
+  static String formatAudioStorageBytes(int bytes) =>
+      AudioStorageHelper.formatAudioStorageBytes(bytes);
+
+  static String? getExpectedSurahDirectoryLocation({
+    required SurahInfoModel surahInfoModel,
+    required ReciterInfoModel reciterInfoModel,
+  }) => AudioStorageHelper.getExpectedSurahDirectoryLocation(
+    surahInfoModel: surahInfoModel,
+    reciterInfoModel: reciterInfoModel,
   );
-  static final Map<String, AdaptiveRateLimiter> _dartHostLimiters = {};
-  static CancelToken? _downloadCancelToken;
-  static String? lastDownloadError;
-  static bool lastDownloadCancelled = false;
-  static bool _isBulkDownloading = false;
-  static bool _bulkDownloadCancelled = false;
-  static int bulkCompletedSurahs = 0;
-  static int bulkTotalSurahs = 0;
 
-  static bool get isBulkDownloading {
-    if (_isBulkDownloading) return true;
-    try {
-      if (getIt.isRegistered<AudioDownloadCubit>()) {
-        return getIt<AudioDownloadCubit>().state.isBulkDownloading;
-      }
-    } catch (_) {}
-    return false;
+  static Future<({int downloadedFiles, int totalBytes})> getSurahStorageStats(
+    ReciterInfoModel reciter,
+    SurahInfoModel surah, {
+    AudioPlaybackMode? mode,
+  }) => AudioStorageHelper.getSurahStorageStats(reciter, surah, mode: mode);
+
+  static Future<int> getFilesCount(
+    ReciterInfoModel reciter,
+    SurahInfoModel surah,
+  ) async {
+    final stats = await AudioStorageHelper.getSurahStorageStats(reciter, surah);
+    return stats.downloadedFiles;
   }
 
-  static String reciterStorageKey(ReciterInfoModel reciter) =>
-      "${reciter.name}|${reciter.style}";
+  static Future<void> deleteReciterDownloads(
+    ReciterInfoModel reciter, {
+    AudioPlaybackMode? mode,
+  }) => AudioStorageHelper.deleteReciterDownloads(reciter, mode: mode);
 
-  static String _surahDisplayName(int surahId) {
-    return getSurahName(navigatorKey.currentContext, surahId);
-  }
+  static void cancelDownload() => AudioDownloadManager.cancelDownload();
 
+  static Future<bool> downloadSurah({
+    required SurahInfoModel surahInfoModel,
+    required ReciterInfoModel reciterInfoModel,
+    required AudioDownloadCubit audioDownloadCubit,
+    AudioPlaybackMode? modeOverride,
+  }) => AudioDownloadManager.downloadSurah(
+    surahInfoModel: surahInfoModel,
+    reciterInfoModel: reciterInfoModel,
+    audioDownloadCubit: audioDownloadCubit,
+    modeOverride: modeOverride,
+  );
+
+  static Future<({int completed, int failed, bool cancelled})>
+  downloadAllSurahs({
+    required List<SurahInfoModel> surahs,
+    required ReciterInfoModel reciterInfoModel,
+    required AudioDownloadCubit audioDownloadCubit,
+    AudioPlaybackMode? modeOverride,
+    void Function(int surahId, int downloadedCount, int bytes)? onSurahFinished,
+  }) => AudioDownloadManager.downloadAllSurahs(
+    surahs: surahs,
+    reciterInfoModel: reciterInfoModel,
+    audioDownloadCubit: audioDownloadCubit,
+    modeOverride: modeOverride,
+    onSurahFinished: onSurahFinished,
+  );
+
+  // Active playback state & subscriptions
   static StreamSubscription? positionStream;
   static StreamSubscription? errorStream;
   static StreamSubscription? playerEventStream;
@@ -109,6 +156,25 @@ class AudioPlayerManager {
   static Timer? _pauseBetweenTimer;
   static DateTime? _lastErrorShownAt;
   static VoidCallback? _lastRetryAction;
+
+  // Continuous-mode session state
+  static bool _isContinuousSession = false;
+  static bool _continuousUsesPerAyahClips = false;
+  static bool _legacyHasPreambleTrack = false;
+  static List<ContinuousSourceItem> _continuousSources = const [];
+  static ReciterInfoModel? _activeReciter;
+
+  static bool get isContinuousSession => _isContinuousSession;
+
+  /// Effective playback mode for word-by-word segment lookup: follows the
+  /// active player pipeline (including Ayah-by-Ayah fallback while Continuous
+  /// Mode is selected) rather than stalling on a missing R2 box.
+  static AudioPlaybackMode get effectiveSegmentPlaybackMode =>
+      (isListening || hasActivePlayer)
+          ? (_isContinuousSession
+                ? AudioPlaybackMode.continuous
+                : AudioPlaybackMode.ayahByAyah)
+          : ReciterCubit.currentPlaybackMode;
 
   static AudioSessionCoordinator? _fallbackCoordinator;
   static AudioSessionCoordinator get _coordinator {
@@ -167,7 +233,8 @@ class AudioPlayerManager {
         final quranViewCubit = (ctx != null && ctx.mounted)
             ? ctx.read<QuranViewCubit>()
             : null;
-        final double current = (quranViewCubit != null && !quranViewCubit.isClosed)
+        final double current =
+            (quranViewCubit != null && !quranViewCubit.isClosed)
             ? quranViewCubit.state.playbackSpeed
             : _currentPlaybackSpeed;
         final nextIndex =
@@ -301,6 +368,359 @@ class AudioPlayerManager {
         msg.contains("canceled");
   }
 
+  static bool _isOfflineDialogOpen = false;
+  static DateTime? _lastInfoNoticeAt;
+
+  static void _showInfoNotice(String message) {
+    final now = DateTime.now();
+    if (_lastInfoNoticeAt != null &&
+        now.difference(_lastInfoNoticeAt!) < const Duration(seconds: 4)) {
+      return;
+    }
+    _lastInfoNoticeAt = now;
+    try {
+      Fluttertoast.showToast(msg: message);
+    } catch (_) {}
+  }
+
+  /// Shows a popup explaining that an active internet connection is required
+  /// because no cached or downloaded audio is available offline.
+  static Future<void> showOfflineNoCacheDialog(
+    BuildContext context, {
+    required String ayahKey,
+    required ReciterInfoModel reciter,
+  }) async {
+    if (_isOfflineDialogOpen || !context.mounted) return;
+    _isOfflineDialogOpen = true;
+    final int surahNum = int.tryParse(ayahKey.split(":").first) ?? 1;
+    final rawMeta = metaDataSurah["$surahNum"];
+    final SurahInfoModel? surahInfoModel = rawMeta != null
+        ? SurahInfoModel.fromMap(Map<String, dynamic>.from(rawMeta))
+        : null;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final l10n = AppLocalizations.of(dialogContext);
+          return AlertDialog(
+            key: const Key("offline_no_cache_dialog"),
+            insetPadding: const EdgeInsets.all(16),
+            title: const Row(
+              children: [
+                Icon(FluentIcons.wifi_off_24_regular),
+                SizedBox(width: 10),
+                Expanded(child: Text("Internet Connection Required")),
+              ],
+            ),
+            content: const Text(
+              "No cached or downloaded audio is available offline for this recitation. Please stay connected to the internet to stream or download it.",
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(l10n.cancel),
+              ),
+              if (surahInfoModel != null)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AudioDownloadScreen(
+                          initDownloadSurah: surahInfoModel,
+                          reciterInfoModel: reciter,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(FluentIcons.arrow_download_24_regular),
+                  label: Text(l10n.download),
+                ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _lastRetryAction?.call();
+                },
+                child: const Text("Retry"),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      _isOfflineDialogOpen = false;
+    }
+  }
+
+  @visibleForTesting
+  static int get currentPlaybackRequestId => _playbackRequestId;
+
+  /// Resolves whether playback should run in Continuous R2 Mode, fall back to
+  /// cached/streaming Ayah-by-Ayah mode, or abort with an offline popup dialog.
+  @visibleForTesting
+  static Future<
+    ({
+      bool shouldAbort,
+      bool useContinuous,
+      ReciterInfoModel reciter,
+      String? infoMessage,
+    })
+  >
+  resolvePlaybackStrategy(
+    BuildContext context, {
+    required ReciterInfoModel requestedReciter,
+    required String targetAyahKey,
+    required bool wantsContinuous,
+    required int requestId,
+  }) async {
+    Future<void> showOffline() async {
+      if (context.mounted) {
+        await showOfflineNoCacheDialog(
+          context,
+          ayahKey: targetAyahKey,
+          reciter: requestedReciter,
+        );
+      }
+    }
+
+    if (wantsContinuous) {
+      final bool segmentsReady = await context
+          .read<ReciterCubit>()
+          .ensureActiveSegmentsReady();
+      if (requestId != _playbackRequestId || !context.mounted) {
+        return (
+          shouldAbort: true,
+          useContinuous: false,
+          reciter: requestedReciter,
+          infoMessage: null,
+        );
+      }
+
+      final bool timingReady =
+          segmentsReady &&
+          SegmentedResourcesManager.getSurahAyahTiming(targetAyahKey) != null;
+      final int surahNum = int.tryParse(targetAyahKey.split(":").first) ?? 1;
+
+      if (timingReady) {
+        final localContinuous =
+            await AudioStorageHelper.getCachedContinuousSurahPath(
+              surahNumber: surahNum,
+              reciter: requestedReciter,
+            );
+        if (requestId != _playbackRequestId || !context.mounted) {
+          return (
+            shouldAbort: true,
+            useContinuous: false,
+            reciter: requestedReciter,
+            infoMessage: null,
+          );
+        }
+        if (localContinuous != null) {
+          return (
+            shouldAbort: false,
+            useContinuous: true,
+            reciter: requestedReciter,
+            infoMessage: null,
+          );
+        }
+
+        final bool hasInternet =
+            await AudioStorageHelper.hasInternetConnection();
+        if (requestId != _playbackRequestId || !context.mounted) {
+          return (
+            shouldAbort: true,
+            useContinuous: false,
+            reciter: requestedReciter,
+            infoMessage: null,
+          );
+        }
+        if (hasInternet) {
+          return (
+            shouldAbort: false,
+            useContinuous: true,
+            reciter: requestedReciter,
+            infoMessage: null,
+          );
+        }
+
+        // Offline without continuous .m4a cache: try legacy Ayah-by-Ayah cache.
+        final legacyReciter =
+            await AudioStorageHelper.findCachedLegacyAyahReciter(
+              ayahKey: targetAyahKey,
+              preferredReciter: requestedReciter,
+              savedAyahReciter: ReciterCubit.getSavedAyahByAyahReciter(),
+            );
+        if (requestId != _playbackRequestId || !context.mounted) {
+          return (
+            shouldAbort: true,
+            useContinuous: false,
+            reciter: requestedReciter,
+            infoMessage: null,
+          );
+        }
+        if (legacyReciter != null) {
+          return (
+            shouldAbort: false,
+            useContinuous: false,
+            reciter: legacyReciter,
+            infoMessage: "Offline mode: playing from cached audio",
+          );
+        }
+
+        await showOffline();
+        return (
+          shouldAbort: true,
+          useContinuous: false,
+          reciter: requestedReciter,
+          infoMessage: null,
+        );
+      }
+
+      // Timestamps unavailable (e.g. just updated offline, or R2 unavailable).
+      final bool hasInternet = await AudioStorageHelper.hasInternetConnection();
+      if (requestId != _playbackRequestId || !context.mounted) {
+        return (
+          shouldAbort: true,
+          useContinuous: false,
+          reciter: requestedReciter,
+          infoMessage: null,
+        );
+      }
+
+      if (!hasInternet) {
+        final legacyReciter =
+            await AudioStorageHelper.findCachedLegacyAyahReciter(
+              ayahKey: targetAyahKey,
+              preferredReciter: requestedReciter,
+              savedAyahReciter: ReciterCubit.getSavedAyahByAyahReciter(),
+            );
+        if (requestId != _playbackRequestId || !context.mounted) {
+          return (
+            shouldAbort: true,
+            useContinuous: false,
+            reciter: requestedReciter,
+            infoMessage: null,
+          );
+        }
+        if (legacyReciter != null) {
+          return (
+            shouldAbort: false,
+            useContinuous: false,
+            reciter: legacyReciter,
+            infoMessage: "Offline mode: playing from cached audio",
+          );
+        }
+        await showOffline();
+        return (
+          shouldAbort: true,
+          useContinuous: false,
+          reciter: requestedReciter,
+          infoMessage: null,
+        );
+      }
+
+      // Online, timestamps unavailable/failed: fall back to Ayah-by-Ayah
+      // using the requested reciter itself (not a previous reciter's cache).
+      if (requestedReciter.normalizedLink.isNotEmpty) {
+        return (
+          shouldAbort: false,
+          useContinuous: false,
+          reciter: requestedReciter,
+          infoMessage: "Playing Ayah-by-Ayah (timestamps unavailable)",
+        );
+      }
+
+      _showDebouncedPlaybackError(
+        "Recitation timestamps unavailable. Check internet or switch to Ayah-by-Ayah mode in Settings.",
+      );
+      return (
+        shouldAbort: true,
+        useContinuous: false,
+        reciter: requestedReciter,
+        infoMessage: null,
+      );
+    }
+
+    // Legacy / Ayah-by-Ayah mode
+    final localAyah = await AudioStorageHelper.getCachedLegacyAyahPath(
+      ayahKey: targetAyahKey,
+      reciter: requestedReciter,
+    );
+    if (requestId != _playbackRequestId || !context.mounted) {
+      return (
+        shouldAbort: true,
+        useContinuous: false,
+        reciter: requestedReciter,
+        infoMessage: null,
+      );
+    }
+    if (localAyah != null) {
+      return (
+        shouldAbort: false,
+        useContinuous: false,
+        reciter: requestedReciter,
+        infoMessage: null,
+      );
+    }
+
+    final bool hasInternet = await AudioStorageHelper.hasInternetConnection();
+    if (requestId != _playbackRequestId || !context.mounted) {
+      return (
+        shouldAbort: true,
+        useContinuous: false,
+        reciter: requestedReciter,
+        infoMessage: null,
+      );
+    }
+    if (hasInternet) {
+      return (
+        shouldAbort: false,
+        useContinuous: false,
+        reciter: requestedReciter,
+        infoMessage: null,
+      );
+    }
+
+    await showOffline();
+    return (
+      shouldAbort: true,
+      useContinuous: false,
+      reciter: requestedReciter,
+      infoMessage: null,
+    );
+  }
+
+  static int _currentWordOffsetMs(int? sourceIndex) {
+    if (!_isContinuousSession) return 0;
+    final idx = sourceIndex ?? _audioPlayer?.currentIndex ?? 0;
+    if (idx < 0 || idx >= _continuousSources.length) return 0;
+    return _continuousSources[idx].clipStartMs;
+  }
+
+  static void _persistResumeSnapshot(Duration pos, {bool force = false}) {
+    final reciter = _activeReciter;
+    final ayahKey = _currentAyahKey;
+    if (reciter == null || ayahKey == null) return;
+    if (!_isContinuousSession || _continuousUsesPerAyahClips) return;
+
+    final idx = _audioPlayer?.currentIndex ?? 0;
+    if (idx < 0 || idx >= _continuousSources.length) return;
+    final src = _continuousSources[idx];
+    final absPosMs = pos.inMilliseconds + src.clipStartMs;
+
+    PlaybackResumeStore.saveThrottled(
+      mode: AudioPlaybackMode.continuous,
+      reciterKey: reciterStorageKey(reciter),
+      reciterName: reciter.name,
+      surahNumber: src.surahNumber,
+      ayahKey: ayahKey,
+      positionMs: absPosMs,
+      force: force,
+    );
+  }
+
   static void startListeningAudioPlayerState() {
     if (isListening) return;
     final context = navigatorKey.currentContext;
@@ -327,10 +747,29 @@ class AudioPlayerManager {
     }
 
     positionStream = player.positionStream.listen((event) {
+      if (_isContinuousSession && !_continuousUsesPerAyahClips) {
+        _handleContinuousPositionTick(
+          player: player,
+          position: event,
+          playerPositionCubit: playerPositionCubit,
+          ayahKeyCubit: ayahKeyCubit,
+          audioLoopCubit: audioLoopCubit,
+        );
+        return;
+      }
+
       if (!playerPositionCubit.isClosed &&
           durationToTickMs(playerPositionCubit.state.currentDuration) !=
               durationToTickMs(event)) {
-        playerPositionCubit.changeCurrentPosition(event);
+        final bool inLegacyPreamble =
+            _legacyHasPreambleTrack && (player.currentIndex ?? -1) == 0;
+        playerPositionCubit.changeCurrentPosition(
+          event,
+          wordSegmentOffsetMs: _currentWordOffsetMs(player.currentIndex),
+          isPreambleActive: inLegacyPreamble ? true : null,
+          preambleLabel: inLegacyPreamble ? "Bismillah" : null,
+          clearPreamble: !inLegacyPreamble,
+        );
       }
     });
 
@@ -352,11 +791,13 @@ class AudioPlayerManager {
       if (!playerStateCubit.isClosed) {
         playerStateCubit.changeState(isPlaying: event.playing);
       }
+      if (!event.playing && player.position > Duration.zero) {
+        _persistResumeSnapshot(player.position, force: true);
+      }
     });
 
     processingStateStream = player.processingStateStream.listen((event) async {
       if (event == ProcessingState.completed) {
-        // Sleep timer "end of ayah" / "end of surah" check
         if (getIt.isRegistered<AudioSleepTimerCubit>()) {
           final sleepCubit = getIt<AudioSleepTimerCubit>();
           if (!sleepCubit.isClosed &&
@@ -365,7 +806,11 @@ class AudioPlayerManager {
             await player.pause();
             await player.seek(Duration.zero, index: 0);
             if (!playerPositionCubit.isClosed) {
-              playerPositionCubit.changeCurrentPosition(Duration.zero);
+              playerPositionCubit.changeCurrentPosition(
+                Duration.zero,
+                wordSegmentOffsetMs: _currentWordOffsetMs(0),
+                clearPreamble: true,
+              );
             }
             if (!playerStateCubit.isClosed) {
               playerStateCubit.changeState(
@@ -404,7 +849,11 @@ class AudioPlayerManager {
           audioUICubit.expand(false);
         }
         if (!playerPositionCubit.isClosed) {
-          playerPositionCubit.changeCurrentPosition(Duration.zero);
+          playerPositionCubit.changeCurrentPosition(
+            Duration.zero,
+            wordSegmentOffsetMs: _currentWordOffsetMs(0),
+            clearPreamble: true,
+          );
         }
         if (!playerStateCubit.isClosed) {
           playerStateCubit.changeState(isPlaying: false, processingState: event);
@@ -434,19 +883,70 @@ class AudioPlayerManager {
 
     currentIndexStream = player.currentIndexStream.listen((event) async {
       if (event == null) return;
+
+      if (_isContinuousSession && !_continuousUsesPerAyahClips) {
+        if (event < 0 || event >= _continuousSources.length) return;
+        final prevSurahIdx = _lastStreamIndex;
+        final bool isManual = _isManualSeek;
+        _isManualSeek = false;
+
+        if (!isManual &&
+            prevSurahIdx != null &&
+            prevSurahIdx != event &&
+            getIt.isRegistered<AudioSleepTimerCubit>()) {
+          final sleepCubit = getIt<AudioSleepTimerCubit>();
+          if (!sleepCubit.isClosed &&
+              (sleepCubit.state.mode == SleepTimerMode.endOfSurah ||
+                  sleepCubit.state.mode == SleepTimerMode.endOfAyah)) {
+            _lastStreamIndex = event;
+            final surahNum = _continuousSources[event].surahNumber;
+            final nextKey = "$surahNum:1";
+            _currentAyahKey = nextKey;
+            if (!ayahKeyCubit.isClosed) {
+              ayahKeyCubit.changeCurrentAyahKey(nextKey);
+            }
+            await player.pause();
+            await player.seek(Duration.zero, index: event);
+            await sleepCubit.triggerExpiration();
+            return;
+          }
+        }
+
+        _lastStreamIndex = event;
+        if (!isManual) {
+          final surahNum = _continuousSources[event].surahNumber;
+          final resolved = SegmentedResourcesManager.resolvePositionInSurah(
+            surahNum,
+            _continuousSources[event].clipStartMs,
+          );
+          if (resolved.ayahKey != null && _currentAyahKey != resolved.ayahKey) {
+            _currentAyahKey = resolved.ayahKey;
+            if (!ayahKeyCubit.isClosed &&
+                ayahKeyCubit.state.current != resolved.ayahKey) {
+              ayahKeyCubit.changeCurrentAyahKey(resolved.ayahKey!);
+            }
+            QuranAudioHandler.instance?.refreshNotificationState();
+          }
+        }
+        return;
+      }
+
+      // Per-ayah playlist (Ayah-by-Ayah mode OR Clipped Hifz Range mode)
       final activeKeys = _playlistAyahKeys.isNotEmpty
           ? _playlistAyahKeys
-          : (ayahKeyCubit.isClosed ? const <String>[] : ayahKeyCubit.state.ayahList);
+          : (ayahKeyCubit.isClosed
+                ? const <String>[]
+                : ayahKeyCubit.state.ayahList);
       if (event < 0 || event >= activeKeys.length) return;
 
       final previousIndex = _lastStreamIndex;
       final bool isManual = _isManualSeek;
       _isManualSeek = false;
 
-      // Sleep timer boundary checks (End of Ayah / End of Surah)
       if (!isManual &&
           previousIndex != null &&
           previousIndex != event &&
+          !(_legacyHasPreambleTrack && previousIndex == 0 && event == 1) &&
           previousIndex < activeKeys.length &&
           getIt.isRegistered<AudioSleepTimerCubit>()) {
         final sleepCubit = getIt<AudioSleepTimerCubit>();
@@ -456,7 +956,8 @@ class AudioPlayerManager {
         final nextSurah = nextAyahKey.split(":").first;
 
         final bool reachedEndOfAyah =
-            !sleepCubit.isClosed && sleepCubit.state.mode == SleepTimerMode.endOfAyah;
+            !sleepCubit.isClosed &&
+            sleepCubit.state.mode == SleepTimerMode.endOfAyah;
         final bool reachedEndOfSurah =
             !sleepCubit.isClosed &&
             sleepCubit.state.mode == SleepTimerMode.endOfSurah &&
@@ -464,21 +965,25 @@ class AudioPlayerManager {
 
         if (reachedEndOfAyah || reachedEndOfSurah) {
           _currentAyahKey = nextAyahKey;
-          if (!ayahKeyCubit.isClosed && ayahKeyCubit.state.current != nextAyahKey) {
+          if (!ayahKeyCubit.isClosed &&
+              ayahKeyCubit.state.current != nextAyahKey) {
             ayahKeyCubit.changeCurrentAyahKey(nextAyahKey);
           }
           _lastStreamIndex = event;
           await player.pause();
           await player.seek(Duration.zero);
           if (!playerPositionCubit.isClosed) {
-            playerPositionCubit.changeCurrentPosition(Duration.zero);
+            playerPositionCubit.changeCurrentPosition(
+              Duration.zero,
+              wordSegmentOffsetMs: _currentWordOffsetMs(event),
+              clearPreamble: true,
+            );
           }
           await sleepCubit.triggerExpiration();
           return;
         }
       }
 
-      // Update active AyahKey & Hifz per-ayah repeat count
       final nextKey = activeKeys[event];
       _currentAyahKey = nextKey;
       if (!ayahKeyCubit.isClosed && ayahKeyCubit.state.current != nextKey) {
@@ -492,7 +997,6 @@ class AudioPlayerManager {
         audioLoopCubit.updateCurrentAyahRepeat(repeatNum);
       }
 
-      // Check for natural wrap-around loop cycle (from higher index back to 0)
       if (!isManual &&
           previousIndex != null &&
           previousIndex > event &&
@@ -504,14 +1008,17 @@ class AudioPlayerManager {
           await player.pause();
           await player.seek(Duration.zero, index: 0);
           if (!playerPositionCubit.isClosed) {
-            playerPositionCubit.changeCurrentPosition(Duration.zero);
+            playerPositionCubit.changeCurrentPosition(
+              Duration.zero,
+              wordSegmentOffsetMs: _currentWordOffsetMs(0),
+              clearPreamble: true,
+            );
           }
           _lastStreamIndex = 0;
           return;
         }
       }
 
-      // Optional Hifz pause between ayahs
       if (!isManual &&
           previousIndex != null &&
           previousIndex != event &&
@@ -523,7 +1030,11 @@ class AudioPlayerManager {
         await player.pause();
         await player.seek(Duration.zero);
         if (!playerPositionCubit.isClosed) {
-          playerPositionCubit.changeCurrentPosition(Duration.zero);
+          playerPositionCubit.changeCurrentPosition(
+            Duration.zero,
+            wordSegmentOffsetMs: _currentWordOffsetMs(event),
+            clearPreamble: true,
+          );
         }
         _pauseBetweenTimer?.cancel();
         _pauseBetweenTimer = Timer(Duration(seconds: pauseSec), () {
@@ -538,14 +1049,108 @@ class AudioPlayerManager {
     });
   }
 
+  static Future<void> _handleContinuousPositionTick({
+    required AudioPlayer player,
+    required Duration position,
+    required PlayerPositionCubit playerPositionCubit,
+    required AyahKeyCubit ayahKeyCubit,
+    required AudioLoopCubit audioLoopCubit,
+  }) async {
+    final idx = player.currentIndex ?? 0;
+    if (idx < 0 || idx >= _continuousSources.length) return;
+    final src = _continuousSources[idx];
+    final absPosMs = position.inMilliseconds + src.clipStartMs;
+
+    final resolved = SegmentedResourcesManager.resolvePositionInSurah(
+      src.surahNumber,
+      absPosMs,
+    );
+
+    if (!playerPositionCubit.isClosed) {
+      final posChanged =
+          durationToTickMs(playerPositionCubit.state.currentDuration) !=
+          durationToTickMs(position);
+      final preambleChanged =
+          playerPositionCubit.state.isPreambleActive != resolved.inPreamble ||
+          playerPositionCubit.state.preambleLabel != resolved.preambleLabel ||
+          playerPositionCubit.state.wordSegmentOffsetMs != src.clipStartMs;
+
+      if (posChanged || preambleChanged) {
+        playerPositionCubit.changeCurrentPosition(
+          position,
+          wordSegmentOffsetMs: src.clipStartMs,
+          isPreambleActive: resolved.inPreamble,
+          preambleLabel: resolved.preambleLabel,
+          clearPreamble: !resolved.inPreamble,
+        );
+      }
+    }
+
+    final resolvedKey = resolved.ayahKey;
+    if (resolvedKey != null && _currentAyahKey != resolvedKey) {
+      final prevKey = _currentAyahKey;
+
+      if (!audioLoopCubit.isClosed &&
+          audioLoopCubit.state.loopMode == LoopMode.one &&
+          !audioLoopCubit.state.isRangeActive &&
+          prevKey != null &&
+          player.playing &&
+          !_isManualSeek) {
+        final prevTiming = SegmentedResourcesManager.getSurahAyahTiming(prevKey);
+        if (prevTiming != null && absPosMs >= prevTiming.endMs) {
+          final targetMs = math.max(0, prevTiming.startMs - src.clipStartMs);
+          await player.seek(Duration(milliseconds: targetMs), index: idx);
+          return;
+        }
+      }
+
+      if (prevKey != null &&
+          !_isManualSeek &&
+          getIt.isRegistered<AudioSleepTimerCubit>()) {
+        final sleepCubit = getIt<AudioSleepTimerCubit>();
+        if (!sleepCubit.isClosed &&
+            sleepCubit.state.mode == SleepTimerMode.endOfAyah) {
+          _currentAyahKey = resolvedKey;
+          if (!ayahKeyCubit.isClosed &&
+              ayahKeyCubit.state.current != resolvedKey) {
+            ayahKeyCubit.changeCurrentAyahKey(resolvedKey);
+          }
+          await player.pause();
+          await sleepCubit.triggerExpiration();
+          return;
+        }
+      }
+
+      _currentAyahKey = resolvedKey;
+      if (!ayahKeyCubit.isClosed && ayahKeyCubit.state.current != resolvedKey) {
+        ayahKeyCubit.changeCurrentAyahKey(resolvedKey);
+      }
+      QuranAudioHandler.instance?.refreshNotificationState();
+    }
+
+    if (player.playing) {
+      _persistResumeSnapshot(position);
+    }
+  }
+
   static Future<void> stopListeningAudioPlayerState({
     bool hideUi = true,
   }) async {
+    final existing = _audioPlayer;
+    if (existing != null && existing.position > Duration.zero) {
+      _persistResumeSnapshot(existing.position, force: true);
+    }
+
     final wasListening = isListening;
     isListening = false;
     isWordPlaying = false;
     _lastStreamIndex = null;
     _isManualSeek = false;
+    _isContinuousSession = false;
+    _continuousUsesPerAyahClips = false;
+    _legacyHasPreambleTrack = false;
+    _continuousSources = const [];
+    _activeReciter = null;
     _playlistAyahKeys = const [];
     _uniqueAyahKeys = const [];
     _currentAyahKey = null;
@@ -563,9 +1168,7 @@ class AudioPlayerManager {
       }
 
       final playerPositionCubit = ctx.read<PlayerPositionCubit>();
-      playerPositionCubit.changeCurrentPosition(Duration.zero);
-      playerPositionCubit.changeBufferPosition(Duration.zero);
-      playerPositionCubit.changeTotalDuration(Duration.zero);
+      playerPositionCubit.changeData(const AudioPlayerPositionModel());
       ctx.read<PlayerStateCubit>().changeState(
         isPlaying: false,
         processingState: ProcessingState.idle,
@@ -573,7 +1176,6 @@ class AudioPlayerManager {
       ctx.read<WordPlayingStateCubit>().changeState(null);
     }
 
-    final existing = _audioPlayer;
     _audioPlayer = null;
     if (existing != null) {
       try {
@@ -590,740 +1192,105 @@ class AudioPlayerManager {
     _coordinator.unregisterIfOwner(_ownerId);
   }
 
-  static void cancelDownload() {
-    _bulkDownloadCancelled = true;
-    _downloadCancelToken?.cancel();
-    try {
-      if (getIt.isRegistered<BackgroundDownloadService>()) {
-        final bg = getIt<BackgroundDownloadService>();
-        if (bg.isNativeAndroidSupported) {
-          bg.cancelAudioDownload();
-        } else if (bg.isIosLocalNotificationSupported) {
-          bg.cancelIosNotification(BackgroundDownloadService.audioNotifId);
-        }
-      }
-    } catch (_) {}
-  }
-
-  static Future<String?> _ensureApplicationDataPath() async {
-    if (applicationDataPath != null && applicationDataPath!.isNotEmpty) {
-      return applicationDataPath;
-    }
-    try {
-      applicationDataPath = await getApplicationDataPath();
-    } catch (_) {}
-    return applicationDataPath;
-  }
-
-  static Future<bool> downloadSurah({
-    required SurahInfoModel surahInfoModel,
-    required ReciterInfoModel reciterInfoModel,
-    required AudioDownloadCubit audioDownloadCubit,
-  }) async {
-    if (audioDownloadCubit.state.isDownloading ||
-        audioDownloadCubit.state.isBulkDownloading ||
-        _isBulkDownloading) {
-      return false;
-    }
-
-    final BackgroundDownloadService? bg =
-        getIt.isRegistered<BackgroundDownloadService>()
-        ? getIt<BackgroundDownloadService>()
-        : null;
-
-    if (bg != null && bg.isNativeAndroidSupported) {
-      return _downloadSurahViaNativeService(
-        bg: bg,
-        surahInfoModel: surahInfoModel,
-        reciterInfoModel: reciterInfoModel,
-        audioDownloadCubit: audioDownloadCubit,
-      );
-    }
-
-    return _downloadSurahInDart(
-      surahInfoModel: surahInfoModel,
-      reciterInfoModel: reciterInfoModel,
-      audioDownloadCubit: audioDownloadCubit,
-      bg: bg,
-      isBulkItem: false,
-    );
-  }
-
-  static Future<bool> _downloadSurahViaNativeService({
-    required BackgroundDownloadService bg,
-    required SurahInfoModel surahInfoModel,
-    required ReciterInfoModel reciterInfoModel,
-    required AudioDownloadCubit audioDownloadCubit,
-  }) async {
-    await bg.ensureNotificationPermission();
-    await _ensureApplicationDataPath();
-    final String? surahDir = getExpectedSurahDirectoryLocation(
-      surahInfoModel: surahInfoModel,
-      reciterInfoModel: reciterInfoModel,
-    );
-    if (surahDir == null) {
-      lastDownloadError = "Storage directory unavailable.";
-      Fluttertoast.showToast(msg: lastDownloadError!);
-      return false;
-    }
-
-    lastDownloadError = null;
-    lastDownloadCancelled = false;
-    final surahName = _surahDisplayName(surahInfoModel.id);
-    final reciterKey = reciterStorageKey(reciterInfoModel);
-
-    final completer = Completer<AudioDownloadState>();
-    late final StreamSubscription<AudioDownloadState> sub;
-    sub = audioDownloadCubit.stream.listen((s) {
-      if (!s.isDownloading && !s.isBulkDownloading && !completer.isCompleted) {
-        completer.complete(s);
-      }
-    });
-
-    try {
-      audioDownloadCubit.beginDownload(
-        reciterKey: reciterKey,
-        reciterName: reciterInfoModel.name,
-        surahNumber: surahInfoModel.id,
-        surahName: surahName,
-        totalAyahs: surahInfoModel.versesCount,
-        isBulk: false,
-        bulkCompletedSurahs: 0,
-        bulkTotalSurahs: 1,
-      );
-
-      await bg.startAudioDownload(
-        reciterKey: reciterKey,
-        reciterName: reciterInfoModel.name,
-        isBulk: false,
-        surahs: [
-          AudioSurahDownloadTarget(
-            id: surahInfoModel.id,
-            name: surahName,
-            versesCount: surahInfoModel.versesCount,
-            surahDir: surahDir,
-            baseUrl: reciterInfoModel.normalizedLink,
-          ),
-        ],
-      );
-
-      final finalState = await completer.future;
-      lastDownloadCancelled = finalState.lastCancelled;
-      lastDownloadError = finalState.errorMessage;
-      return !finalState.lastCancelled && finalState.errorMessage == null;
-    } catch (e) {
-      lastDownloadError = "Download failed: $e";
-      audioDownloadCubit.finishDownload(errorMessage: lastDownloadError);
-      return false;
-    } finally {
-      await sub.cancel();
-    }
-  }
-
-  static AdaptiveRateLimiter _rateLimiterForUrl(String baseUrl) {
-    final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? "";
-    return _dartHostLimiters.putIfAbsent(
-      host,
-      () => AdaptiveRateLimiter(policy: AdaptiveHostPolicy.forBaseUrl(baseUrl)),
-    );
-  }
-
-  static Future<bool> _downloadSurahInDart({
-    required SurahInfoModel surahInfoModel,
-    required ReciterInfoModel reciterInfoModel,
-    required AudioDownloadCubit audioDownloadCubit,
-    required BackgroundDownloadService? bg,
-    required bool isBulkItem,
-    AdaptiveRateLimiter? sharedLimiter,
-  }) async {
-    final surahName = _surahDisplayName(surahInfoModel.id);
-    final reciterKey = reciterStorageKey(reciterInfoModel);
-    if (!isBulkItem) {
-      await bg?.ensureNotificationPermission();
-    }
-
-    audioDownloadCubit.beginDownload(
-      reciterKey: reciterKey,
-      reciterName: reciterInfoModel.name,
-      surahNumber: surahInfoModel.id,
-      surahName: surahName,
-      totalAyahs: surahInfoModel.versesCount,
-      isBulk: isBulkItem,
-      bulkCompletedSurahs: isBulkItem
-          ? audioDownloadCubit.state.bulkCompletedSurahs
-          : 0,
-      bulkTotalSurahs: isBulkItem
-          ? audioDownloadCubit.state.bulkTotalSurahs
-          : 1,
-    );
-    _downloadCancelToken = CancelToken();
-    lastDownloadError = null;
-    lastDownloadCancelled = false;
-
-    bool isCancelled() =>
-        _downloadCancelToken?.isCancelled == true ||
-        (isBulkItem && _bulkDownloadCancelled);
-
-    try {
-      await _ensureApplicationDataPath();
-
-      final pendingAyahs = <({int ayah, String expectedPath})>[];
-      Directory? surahDir;
-
-      for (int i = 1; i <= surahInfoModel.versesCount; i++) {
-        if (isCancelled()) {
-          lastDownloadCancelled = true;
-          return false;
-        }
-        final String? expectedPath = getExpectedAudioFileLocation(
-          surahInfoModel: surahInfoModel,
-          ayahNumber: i,
-          reciterInfoModel: reciterInfoModel,
-        );
-        if (expectedPath == null) {
-          lastDownloadError = "Storage directory unavailable.";
-          Fluttertoast.showToast(msg: lastDownloadError!);
-          return false;
-        }
-
-        final targetFile = File(expectedPath);
-        surahDir ??= targetFile.parent;
-        final alreadyValid =
-            await targetFile.exists() && (await targetFile.length()) > 0;
-        if (!alreadyValid) {
-          pendingAyahs.add((ayah: i, expectedPath: expectedPath));
-        }
-      }
-
-      final int initialCompleted =
-          surahInfoModel.versesCount - pendingAyahs.length;
-
-      if (pendingAyahs.isNotEmpty) {
-        if (surahDir != null && !await surahDir.exists()) {
-          await surahDir.create(recursive: true);
-        }
-
-        final limiter =
-            sharedLimiter ?? _rateLimiterForUrl(reciterInfoModel.normalizedLink);
-        final downloader = AdaptiveAudioDownloader(limiter: limiter);
-
-        DateTime lastUiEmit = DateTime.fromMillisecondsSinceEpoch(0);
-        DateTime lastNotifEmit = DateTime.fromMillisecondsSinceEpoch(0);
-        int lastEmittedAyahs = -1;
-
-        await downloader.downloadItems<({int ayah, String expectedPath})>(
-          items: pendingAyahs,
-          totalItems: surahInfoModel.versesCount,
-          initialCompleted: initialCompleted,
-          isCancelled: isCancelled,
-          onProgress: (completedItems, progress) {
-            final now = DateTime.now();
-            if (completedItems != lastEmittedAyahs ||
-                completedItems >= surahInfoModel.versesCount ||
-                now.difference(lastUiEmit).inMilliseconds >= 100) {
-              lastUiEmit = now;
-              lastEmittedAyahs = completedItems;
-              audioDownloadCubit.updateDownloadProgress(
-                progress: progress,
-                downloadedAyahs: completedItems,
-              );
-            }
-            if (bg != null &&
-                bg.isIosLocalNotificationSupported &&
-                (completedItems >= surahInfoModel.versesCount ||
-                    now.difference(lastNotifEmit).inMilliseconds >= 250)) {
-              lastNotifEmit = now;
-              bg.showIosProgressNotification(
-                id: BackgroundDownloadService.audioNotifId,
-                title: "Downloading $surahName",
-                body:
-                    "${reciterInfoModel.name} • Ayah $completedItems/${surahInfoModel.versesCount}",
-                progress: progress,
-              );
-            }
-          },
-          downloadItem: (item, onItemProgress) async {
-            final String url = getUrlOfAudioFromAyahKey(
-              "${surahInfoModel.id}:${item.ayah}",
-              reciterInfoModel,
-            );
-            final String tempPath = "${item.expectedPath}.tmp";
-            final targetFile = File(item.expectedPath);
-            final tempFile = File(tempPath);
-
-            try {
-              await _downloadDio.download(
-                url,
-                tempPath,
-                cancelToken: _downloadCancelToken,
-                deleteOnError: true,
-                onReceiveProgress: onItemProgress,
-              );
-              if (await tempFile.exists() && (await tempFile.length()) > 0) {
-                if (await targetFile.exists()) {
-                  await targetFile.delete();
-                }
-                await tempFile.rename(item.expectedPath);
-              } else {
-                throw Exception("Empty audio response");
-              }
-            } on DioException catch (e) {
-              if (await tempFile.exists()) {
-                try {
-                  await tempFile.delete();
-                } catch (_) {}
-              }
-              if (e.type == DioExceptionType.cancel || isCancelled()) {
-                throw const DownloadCancelledAudioException();
-              }
-              final statusCode = e.response?.statusCode;
-              if (statusCode == 429 ||
-                  statusCode == 503 ||
-                  statusCode == 403) {
-                final retryAfter = AdaptiveAudioDownloader.parseRetryAfter(
-                  e.response?.headers.value("retry-after"),
-                );
-                throw RateLimitedAudioException(
-                  statusCode: statusCode,
-                  retryAfter: retryAfter,
-                );
-              }
-              if (statusCode == 404 || statusCode == 410) {
-                throw NonRetryableAudioException(e);
-              }
-              rethrow;
-            } catch (_) {
-              if (await tempFile.exists()) {
-                try {
-                  await tempFile.delete();
-                } catch (_) {}
-              }
-              rethrow;
-            }
-          },
-        );
-      } else {
-        audioDownloadCubit.updateDownloadProgress(
-          progress: 1.0,
-          downloadedAyahs: surahInfoModel.versesCount,
-        );
-      }
-
-      if (!isBulkItem && bg != null && bg.isIosLocalNotificationSupported) {
-        await bg.cancelIosNotification(BackgroundDownloadService.audioNotifId);
-        await bg.showIosResultNotification(
-          id: BackgroundDownloadService.audioNotifId + 100,
-          title: "Recitation Download Complete",
-          body:
-              "${reciterInfoModel.name} • $surahName is ready for offline listening.",
-        );
-      }
-      return true;
-    } on DownloadCancelledAudioException {
-      lastDownloadCancelled = true;
-      return false;
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) {
-        lastDownloadCancelled = true;
-        return false;
-      }
-      log("Error downloading surah ${surahInfoModel.id}: $e", name: "AudioDownload");
-      lastDownloadError =
-          "Download failed. Please check your internet connection.";
-      Fluttertoast.showToast(msg: lastDownloadError!);
-      return false;
-    } catch (e) {
-      log(
-        "Unexpected error downloading surah ${surahInfoModel.id}: $e",
-        name: "AudioDownload",
-      );
-      lastDownloadError = e is RateLimitedAudioException
-          ? "Server rate limit reached. Please try again in a moment."
-          : "Download failed. Please check your internet connection.";
-      Fluttertoast.showToast(msg: lastDownloadError!);
-      return false;
-    } finally {
-      if (!isBulkItem) {
-        if (lastDownloadCancelled || lastDownloadError != null) {
-          if (bg != null && bg.isIosLocalNotificationSupported) {
-            await bg.cancelIosNotification(
-              BackgroundDownloadService.audioNotifId,
-            );
-          }
-        }
-        audioDownloadCubit.finishDownload(
-          cancelled: lastDownloadCancelled,
-          errorMessage: lastDownloadError,
-        );
-      }
-    }
-  }
-
-  static Future<({int completed, int failed, bool cancelled})>
-  downloadAllSurahs({
-    required List<SurahInfoModel> surahs,
-    required ReciterInfoModel reciterInfoModel,
-    required AudioDownloadCubit audioDownloadCubit,
-    void Function(int surahId, int downloadedCount, int bytes)? onSurahFinished,
-  }) async {
-    if (_isBulkDownloading ||
-        audioDownloadCubit.state.isDownloading ||
-        audioDownloadCubit.state.isBulkDownloading) {
-      return (completed: 0, failed: 0, cancelled: false);
-    }
-
-    final BackgroundDownloadService? bg =
-        getIt.isRegistered<BackgroundDownloadService>()
-        ? getIt<BackgroundDownloadService>()
-        : null;
-
-    if (bg != null && bg.isNativeAndroidSupported) {
-      return _downloadAllSurahsViaNativeService(
-        bg: bg,
-        surahs: surahs,
-        reciterInfoModel: reciterInfoModel,
-        audioDownloadCubit: audioDownloadCubit,
-        onSurahFinished: onSurahFinished,
-      );
-    }
-
-    _isBulkDownloading = true;
-    _bulkDownloadCancelled = false;
-    bulkCompletedSurahs = 0;
-    bulkTotalSurahs = surahs.length;
-
-    int completed = 0;
-    int failed = 0;
-    bool cancelled = false;
-    final reciterKey = reciterStorageKey(reciterInfoModel);
-    final sharedLimiter = _rateLimiterForUrl(reciterInfoModel.normalizedLink);
-    await bg?.ensureNotificationPermission();
-
-    try {
-      for (final surah in surahs) {
-        if (_bulkDownloadCancelled) {
-          cancelled = true;
-          break;
-        }
-
-        final stats = await getSurahStorageStats(reciterInfoModel, surah);
-        if (surah.versesCount > 0 &&
-            stats.downloadedFiles >= surah.versesCount) {
-          completed++;
-          bulkCompletedSurahs++;
-          onSurahFinished?.call(
-            surah.id,
-            stats.downloadedFiles,
-            stats.totalBytes,
-          );
-          continue;
-        }
-
-        audioDownloadCubit.beginDownload(
-          reciterKey: reciterKey,
-          reciterName: reciterInfoModel.name,
-          surahNumber: surah.id,
-          surahName: _surahDisplayName(surah.id),
-          totalAyahs: surah.versesCount,
-          isBulk: true,
-          bulkCompletedSurahs: bulkCompletedSurahs,
-          bulkTotalSurahs: bulkTotalSurahs,
-        );
-
-        final ok = await _downloadSurahInDart(
-          surahInfoModel: surah,
-          reciterInfoModel: reciterInfoModel,
-          audioDownloadCubit: audioDownloadCubit,
-          bg: bg,
-          isBulkItem: true,
-          sharedLimiter: sharedLimiter,
-        );
-        final afterStats = await getSurahStorageStats(reciterInfoModel, surah);
-        onSurahFinished?.call(
-          surah.id,
-          afterStats.downloadedFiles,
-          afterStats.totalBytes,
-        );
-
-        if (_bulkDownloadCancelled || lastDownloadCancelled) {
-          cancelled = true;
-          break;
-        }
-        if (ok) {
-          completed++;
-          bulkCompletedSurahs++;
-          audioDownloadCubit.markSurahFinished(
-            surahId: surah.id,
-            bulkCompletedSurahs: bulkCompletedSurahs,
-          );
-        } else {
-          failed++;
-          break;
-        }
-      }
-
-      if (bg != null && bg.isIosLocalNotificationSupported) {
-        await bg.cancelIosNotification(BackgroundDownloadService.audioNotifId);
-        if (!cancelled && failed == 0) {
-          await bg.showIosResultNotification(
-            id: BackgroundDownloadService.audioNotifId + 100,
-            title: "Recitation Download Complete",
-            body:
-                "${reciterInfoModel.name} • $completed Surah(s) ready for offline listening.",
-          );
-        }
-      }
-
-      return (completed: completed, failed: failed, cancelled: cancelled);
-    } finally {
-      _isBulkDownloading = false;
-      _bulkDownloadCancelled = false;
-      bulkCompletedSurahs = 0;
-      bulkTotalSurahs = 0;
-      audioDownloadCubit.finishDownload(
-        cancelled: cancelled,
-        errorMessage: failed > 0 ? lastDownloadError : null,
-      );
-    }
-  }
-
-  static Future<({int completed, int failed, bool cancelled})>
-  _downloadAllSurahsViaNativeService({
-    required BackgroundDownloadService bg,
-    required List<SurahInfoModel> surahs,
-    required ReciterInfoModel reciterInfoModel,
-    required AudioDownloadCubit audioDownloadCubit,
-    void Function(int surahId, int downloadedCount, int bytes)? onSurahFinished,
-  }) async {
-    await bg.ensureNotificationPermission();
-    await _ensureApplicationDataPath();
-
-    final surahById = <int, SurahInfoModel>{for (final s in surahs) s.id: s};
-    final targets = <AudioSurahDownloadTarget>[];
-    int alreadyCompleted = 0;
-
-    for (final surah in surahs) {
-      final stats = await getSurahStorageStats(reciterInfoModel, surah);
-      if (surah.versesCount > 0 && stats.downloadedFiles >= surah.versesCount) {
-        alreadyCompleted++;
-        onSurahFinished?.call(
-          surah.id,
-          stats.downloadedFiles,
-          stats.totalBytes,
-        );
-        continue;
-      }
-      final surahDir = getExpectedSurahDirectoryLocation(
-        surahInfoModel: surah,
-        reciterInfoModel: reciterInfoModel,
-      );
-      if (surahDir == null) {
-        lastDownloadError = "Storage directory unavailable.";
-        return (completed: alreadyCompleted, failed: 1, cancelled: false);
-      }
-      targets.add(
-        AudioSurahDownloadTarget(
-          id: surah.id,
-          name: _surahDisplayName(surah.id),
-          versesCount: surah.versesCount,
-          surahDir: surahDir,
-          baseUrl: reciterInfoModel.normalizedLink,
-        ),
-      );
-    }
-
-    if (targets.isEmpty) {
-      return (completed: alreadyCompleted, failed: 0, cancelled: false);
-    }
-
-    lastDownloadError = null;
-    lastDownloadCancelled = false;
-    final reciterKey = reciterStorageKey(reciterInfoModel);
-    int lastSeenTick = audioDownloadCubit.state.completionTick;
-
-    final completer = Completer<AudioDownloadState>();
-    late final StreamSubscription<AudioDownloadState> sub;
-    sub = audioDownloadCubit.stream.listen((s) async {
-      if (s.completionTick != lastSeenTick && s.lastCompletedSurahId > 0) {
-        lastSeenTick = s.completionTick;
-        final doneSurah = surahById[s.lastCompletedSurahId];
-        if (doneSurah != null && onSurahFinished != null) {
-          final stats = await getSurahStorageStats(reciterInfoModel, doneSurah);
-          onSurahFinished(doneSurah.id, stats.downloadedFiles, stats.totalBytes);
-        }
-      }
-      if (!s.isDownloading && !s.isBulkDownloading && !completer.isCompleted) {
-        completer.complete(s);
-      }
-    });
-
-    try {
-      audioDownloadCubit.beginDownload(
-        reciterKey: reciterKey,
-        reciterName: reciterInfoModel.name,
-        surahNumber: targets.first.id,
-        surahName: targets.first.name,
-        totalAyahs: targets.first.versesCount,
-        isBulk: true,
-        bulkCompletedSurahs: 0,
-        bulkTotalSurahs: targets.length,
-      );
-
-      await bg.startAudioDownload(
-        reciterKey: reciterKey,
-        reciterName: reciterInfoModel.name,
-        isBulk: true,
-        surahs: targets,
-      );
-
-      final finalState = await completer.future;
-      lastDownloadCancelled = finalState.lastCancelled;
-      lastDownloadError = finalState.errorMessage;
-      return (
-        completed: alreadyCompleted + finalState.bulkCompletedSurahs,
-        failed: finalState.errorMessage != null ? 1 : 0,
-        cancelled: finalState.lastCancelled,
-      );
-    } catch (e) {
-      lastDownloadError = "Download failed: $e";
-      audioDownloadCubit.finishDownload(errorMessage: lastDownloadError);
-      return (completed: alreadyCompleted, failed: 1, cancelled: false);
-    } finally {
-      await sub.cancel();
-    }
-  }
-
-  static Future<({int downloadedFiles, int totalBytes})> getSurahStorageStats(
+  /// Returns whether the currently loaded player session matches [reciter]
+  /// and [mode] (always comparing link and continuous slug).
+  static bool isActiveReciterMatching(
     ReciterInfoModel reciter,
-    SurahInfoModel surah,
-  ) async {
-    await _ensureApplicationDataPath();
-    final String? path = AudioPlayerManager.getExpectedSurahDirectoryLocation(
-      surahInfoModel: surah,
-      reciterInfoModel: reciter,
-    );
-    if (path == null) return (downloadedFiles: 0, totalBytes: 0);
-
-    final dir = Directory(path);
-    if (!await dir.exists()) return (downloadedFiles: 0, totalBytes: 0);
-
-    int count = 0;
-    int totalBytes = 0;
-    try {
-      await for (final entity in dir.list(followLinks: false)) {
-        if (entity is File && entity.path.toLowerCase().endsWith(".mp3")) {
-          try {
-            final len = await entity.length();
-            if (len > 0) {
-              count++;
-              totalBytes += len;
-            }
-          } catch (_) {}
-        }
+    AudioPlaybackMode mode,
+  ) {
+    final active = _activeReciter;
+    if (active == null) return false;
+    final bool wantsContinuous =
+        mode == AudioPlaybackMode.continuous && reciter.supportsContinuous;
+    if (wantsContinuous) {
+      if (_isContinuousSession) {
+        return active.continuousSlug != null &&
+            active.continuousSlug == reciter.continuousSlug;
       }
-    } catch (_) {}
-    return (downloadedFiles: count, totalBytes: totalBytes);
-  }
-
-  static Future<int> getFilesCount(
-    ReciterInfoModel reciter,
-    SurahInfoModel surah,
-  ) async {
-    final stats = await getSurahStorageStats(reciter, surah);
-    return stats.downloadedFiles;
-  }
-
-  static Future<void> deleteReciterDownloads(ReciterInfoModel reciter) async {
-    await _ensureApplicationDataPath();
-    final path = getExpectedReciterDirectoryLocation(reciterInfoModel: reciter);
-    if (path == null) return;
-    final dir = Directory(path);
-    if (await dir.exists()) {
-      await dir.delete(recursive: true);
+      // Online Ayah-by-Ayah fallback while still in Continuous mode matches on link.
+      return active.normalizedLink == reciter.normalizedLink;
     }
+    return !_isContinuousSession &&
+        active.normalizedLink == reciter.normalizedLink;
   }
 
-  static String formatAudioStorageBytes(int bytes) {
-    if (bytes <= 0) return "0 B";
-    if (bytes < 1024) return "$bytes B";
-    if (bytes < 1024 * 1024) {
-      return "${(bytes / 1024).toStringAsFixed(1)} KB";
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-      return "${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB";
-    }
-    return "${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB";
-  }
-
-  static String? getExpectedAudioFileLocation({
-    required SurahInfoModel surahInfoModel,
-    required int ayahNumber,
-    required ReciterInfoModel reciterInfoModel,
-  }) {
-    final dir = getExpectedSurahDirectoryLocation(
-      surahInfoModel: surahInfoModel,
-      reciterInfoModel: reciterInfoModel,
-    );
-    if (dir == null) return null;
-    return join(dir, "${ayahNumber.toString().padLeft(3, "0")}.mp3");
-  }
-
-  static String? getExpectedReciterDirectoryLocation({
-    required ReciterInfoModel reciterInfoModel,
-  }) {
-    if (applicationDataPath == null) return null;
-    final styleFolder = (reciterInfoModel.style?.trim().isNotEmpty ?? false)
-        ? reciterInfoModel.style!.trim()
-        : "Standard";
-    return join(
-      applicationDataPath!,
-      "recitations",
-      reciterInfoModel.name,
-      styleFolder,
-    );
-  }
-
-  static String? getExpectedSurahDirectoryLocation({
-    required SurahInfoModel surahInfoModel,
-    required ReciterInfoModel reciterInfoModel,
-  }) {
-    final reciterDir = getExpectedReciterDirectoryLocation(
-      reciterInfoModel: reciterInfoModel,
-    );
-    if (reciterDir == null) return null;
-    return join(reciterDir, surahInfoModel.id.toString().padLeft(3, "0"));
-  }
-
-  static Future<String?> getDownloadedPathOfSurah({
-    required SurahInfoModel surahInfoModel,
-    required int ayahNumber,
-    required ReciterInfoModel reciterInfoModel,
+  /// Stops and disposes the active player if the user switched to a different
+  /// reciter or playback mode, keeping UI state intact so Play starts fresh.
+  static Future<void> invalidateIfReciterMismatch(
+    ReciterInfoModel newReciter, {
+    required AudioPlaybackMode mode,
   }) async {
-    await _ensureApplicationDataPath();
-    final String? expectedPath = getExpectedAudioFileLocation(
-      surahInfoModel: surahInfoModel,
-      ayahNumber: ayahNumber,
-      reciterInfoModel: reciterInfoModel,
-    );
-    if (expectedPath != null) {
-      final f = File(expectedPath);
-      if (await f.exists() && (await f.length()) > 0) {
-        return expectedPath;
-      }
-    }
-    return null;
+    if (!hasActivePlayer && _activeReciter == null) return;
+    if (isActiveReciterMatching(newReciter, mode)) return;
+    await invalidateStalePlayerKeepUi();
+  }
+
+  /// Stops and clears the current [AudioPlayer] without hiding controller UI.
+  static Future<void> invalidateStalePlayerKeepUi() async {
+    _playbackRequestId++;
+    await stopListeningAudioPlayerState(hideUi: false);
+    await _coordinator.releaseOwner(_ownerId, invokeCallback: false);
   }
 
   static Future<void> togglePlayPause() async {
     final player = _audioPlayer;
-    if (player == null || player.audioSource == null) return;
-    _pauseBetweenTimer?.cancel();
-    _pauseBetweenTimer = null;
-    if (player.playing) {
-      await player.pause();
+    final ctx = navigatorKey.currentContext;
+    ReciterInfoModel? activeCubitReciter;
+    if (ctx != null && ctx.mounted) {
+      try {
+        activeCubitReciter = ctx.read<ReciterCubit>().state;
+      } catch (_) {}
+    }
+
+    final bool reciterMatches = activeCubitReciter == null
+        ? true
+        : isActiveReciterMatching(
+            activeCubitReciter,
+            ReciterCubit.currentPlaybackMode,
+          );
+
+    if (player != null && player.audioSource != null && reciterMatches) {
+      _pauseBetweenTimer?.cancel();
+      _pauseBetweenTimer = null;
+      if (player.playing) {
+        await player.pause();
+      } else {
+        await QuranAudioHandler.instance?.activateAudioSession();
+        await player.play();
+      }
+      return;
+    }
+
+    // Stale or cleared player (e.g. after switching reciter/mode while paused):
+    // restart cleanly from current AyahKeyCubit selection using current reciter.
+    if (ctx == null || !ctx.mounted || activeCubitReciter == null) return;
+    final ayahState = ctx.read<AyahKeyCubit>().state;
+    final audioUiState = ctx.read<AudioUiCubit>().state;
+    final loopState = ctx.read<AudioLoopCubit>().state;
+
+    if (ayahState.ayahList.length > 1 || loopState.isRangeActive) {
+      final idx = ayahState.ayahList.indexOf(ayahState.current);
+      await playMultipleAyahAsPlaylist(
+        startAyahKey: ayahState.ayahList.isNotEmpty
+            ? ayahState.ayahList.first
+            : ayahState.current,
+        endAyahKey: ayahState.ayahList.isNotEmpty
+            ? ayahState.ayahList.last
+            : ayahState.current,
+        isInsideQuran: audioUiState.isInsideQuranPlayer,
+        reciterInfoModel: activeCubitReciter,
+        initialIndex: idx >= 0 ? idx : 0,
+        instantPlay: true,
+        preserveRange: loopState.isRangeActive,
+      );
     } else {
-      await QuranAudioHandler.instance?.activateAudioSession();
-      await player.play();
+      await playSingleAyah(
+        ayahKey: ayahState.current,
+        reciterInfoModel: activeCubitReciter,
+        isInsideQuran: audioUiState.isInsideQuranPlayer,
+        instantPlay: true,
+        preserveRange: loopState.isRangeActive,
+      );
     }
   }
 
@@ -1332,6 +1299,7 @@ class AudioPlayerManager {
     _pauseBetweenTimer = null;
     if (_audioPlayer != null) {
       try {
+        _persistResumeSnapshot(_audioPlayer!.position, force: true);
         await _audioPlayer!.pause();
       } catch (_) {}
     }
@@ -1339,13 +1307,11 @@ class AudioPlayerManager {
 
   static Future<void> stopPlayback({bool hideUi = true}) async {
     _playbackRequestId++;
-    await _coordinator.releaseOwner(_ownerId, invokeCallback: true);
-    if (!hideUi) {
-      // Ensure UI state stays visible only if explicitly requested
-      final ctx = navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) {
-        ctx.read<AudioUiCubit>().showUI(false);
-      }
+    if (hideUi) {
+      await _coordinator.releaseOwner(_ownerId, invokeCallback: true);
+    } else {
+      await stopListeningAudioPlayerState(hideUi: false);
+      await _coordinator.releaseOwner(_ownerId, invokeCallback: false);
     }
   }
 
@@ -1382,8 +1348,7 @@ class AudioPlayerManager {
     final currentUniqueIdx = uniqueList.indexOf(currentKey);
     if (currentUniqueIdx <= 0) return;
 
-    final targetKey = uniqueList[currentUniqueIdx - 1];
-    await seekToAyahKey(targetKey);
+    await seekToAyahKey(uniqueList[currentUniqueIdx - 1]);
   }
 
   static Future<void> seekToNextAyah() async {
@@ -1404,8 +1369,7 @@ class AudioPlayerManager {
       return;
     }
 
-    final targetKey = uniqueList[currentUniqueIdx + 1];
-    await seekToAyahKey(targetKey);
+    await seekToAyahKey(uniqueList[currentUniqueIdx + 1]);
   }
 
   static void cancelPauseBetweenTimer() {
@@ -1423,7 +1387,11 @@ class AudioPlayerManager {
       await player.setLoopMode(LoopMode.off);
     } catch (_) {}
 
-    if (!hadPerAyahRepeat || player.audioSource == null) return;
+    if ((!hadPerAyahRepeat &&
+            !(_isContinuousSession && _continuousUsesPerAyahClips)) ||
+        player.audioSource == null) {
+      return;
+    }
     final ctx = navigatorKey.currentContext;
     if (ctx == null || !ctx.mounted) return;
     final ayahState = ctx.read<AyahKeyCubit>().state;
@@ -1448,11 +1416,219 @@ class AudioPlayerManager {
   static Future<void> seekToAyahKey(String ayahKey) async {
     final player = _audioPlayer;
     if (player == null || player.audioSource == null) return;
-    final targetPlaylistIdx = _playlistAyahKeys.indexOf(ayahKey);
-    if (targetPlaylistIdx == -1) return;
     cancelPauseBetweenTimer();
+
+    if (_isContinuousSession && !_continuousUsesPerAyahClips) {
+      final parts = ayahKey.split(":");
+      final surahNum = int.tryParse(parts.first) ?? 1;
+      final sourceIdx = _continuousSources.indexWhere(
+        (s) => s.surahNumber == surahNum,
+      );
+      if (sourceIdx == -1) return;
+      final timing = SegmentedResourcesManager.getSurahAyahTiming(ayahKey);
+      if (timing == null) return;
+
+      final targetMs = math.max(
+        0,
+        timing.startMs - _continuousSources[sourceIdx].clipStartMs,
+      );
+      _isManualSeek = true;
+      _currentAyahKey = ayahKey;
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        final ayahCubit = ctx.read<AyahKeyCubit>();
+        if (!ayahCubit.isClosed && ayahCubit.state.current != ayahKey) {
+          ayahCubit.changeCurrentAyahKey(ayahKey);
+        }
+      }
+      QuranAudioHandler.instance?.refreshNotificationState();
+      await player.seek(Duration(milliseconds: targetMs), index: sourceIdx);
+      return;
+    }
+
+    final startSearchIdx = _legacyHasPreambleTrack ? 1 : 0;
+    final targetPlaylistIdx = _playlistAyahKeys.indexOf(
+      ayahKey,
+      startSearchIdx,
+    );
+    if (targetPlaylistIdx == -1) return;
     _isManualSeek = true;
     await player.seek(Duration.zero, index: targetPlaylistIdx);
+  }
+
+  /// Seeks directly to the start timestamp of [wordKey] (`"surah:ayah:word"`).
+  ///
+  /// Uses Continuous R2 surah timestamps when available, falls back to
+  /// per-ayah word segment offsets in Ayah-by-Ayah mode, or starts playing
+  /// from the target Ayah when word timings are unavailable.
+  static Future<bool> seekToWordKey(
+    String wordKey, {
+    bool isInsideQuran = true,
+  }) async {
+    final parts = wordKey.split(":");
+    if (parts.length != 3) return false;
+    final surahNum = int.tryParse(parts[0]) ?? 1;
+    final ayahNum = int.tryParse(parts[1]) ?? 1;
+    final wordNum = int.tryParse(parts[2]) ?? 1;
+    final ayahKey = "$surahNum:$ayahNum";
+
+    if (isWordPlaying) {
+      await stopWordPlayback();
+    }
+
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return false;
+    final reciterCubit = ctx.read<ReciterCubit>();
+    final reciter = reciterCubit.state;
+    final rawMeta = metaDataSurah["$surahNum"];
+    final versesCount = rawMeta != null
+        ? SurahInfoModel.fromMap(Map<String, dynamic>.from(rawMeta)).versesCount
+        : ayahNum;
+
+    if (ReciterCubit.currentPlaybackMode == AudioPlaybackMode.continuous &&
+        reciter.supportsContinuous) {
+      final surahSegUrl = reciter.surahSegmentsUrl;
+      if (surahSegUrl != null &&
+          surahSegUrl.isNotEmpty &&
+          (await SegmentedResourcesManager.isAlreadyDownloaded(surahSegUrl) ||
+              await AudioStorageHelper.hasInternetConnection())) {
+        await reciterCubit.ensureActiveSegmentsReady();
+      }
+      final continuousStartMs = SegmentedResourcesManager.getWordStartMs(
+        wordKey,
+      );
+      if (continuousStartMs != null) {
+        if (_isContinuousSession &&
+            !_continuousUsesPerAyahClips &&
+            hasActivePlayer) {
+          final sourceIdx = _continuousSources.indexWhere(
+            (s) => s.surahNumber == surahNum,
+          );
+          if (sourceIdx != -1) {
+            final targetMs = math.max(
+              0,
+              continuousStartMs - _continuousSources[sourceIdx].clipStartMs,
+            );
+            _isManualSeek = true;
+            _currentAyahKey = ayahKey;
+            ctx.read<AyahKeyCubit>().changeCurrentAyahKey(ayahKey);
+            await audioPlayer.seek(
+              Duration(milliseconds: targetMs),
+              index: sourceIdx,
+            );
+            if (!audioPlayer.playing) {
+              await QuranAudioHandler.instance?.activateAudioSession();
+              await audioPlayer.play();
+            }
+            return true;
+          }
+        }
+
+        await playMultipleAyahAsPlaylist(
+          startAyahKey: "$surahNum:1",
+          endAyahKey: "$surahNum:$versesCount",
+          isInsideQuran: isInsideQuran,
+          reciterInfoModel: reciter,
+          initialIndex: (ayahNum - 1).clamp(0, versesCount - 1),
+          instantPlay: true,
+          includePreambleOverride: false,
+          explicitInitialPosition: Duration(milliseconds: continuousStartMs),
+        );
+        return true;
+      }
+    }
+
+    if (reciter.normalizedLink.isEmpty) return false;
+
+    int ayahWordStartMs = 0;
+    final segUrl = reciter.segmentsUrl;
+    if (reciter.hasWordSegments && segUrl != null && segUrl.isNotEmpty) {
+      if (await SegmentedResourcesManager.isAlreadyDownloaded(segUrl) ||
+          await AudioStorageHelper.hasInternetConnection()) {
+        await reciterCubit.ensureSegmentsForPlayback(
+          reciter,
+          continuous: false,
+        );
+      }
+      if (!ctx.mounted) return false;
+      final segments = reciterCubit.getAyahSegments(
+        ayahKey,
+        modeOverride: AudioPlaybackMode.ayahByAyah,
+      );
+      ayahWordStartMs =
+          findWordStartMsInSegments(segments: segments, wordNumber: wordNum) ??
+          0;
+    }
+
+    if (!_isContinuousSession &&
+        hasActivePlayer &&
+        isActiveReciterMatching(reciter, AudioPlaybackMode.ayahByAyah)) {
+      final startSearchIdx = _legacyHasPreambleTrack ? 1 : 0;
+      final targetIdx = _playlistAyahKeys.indexOf(ayahKey, startSearchIdx);
+      if (targetIdx != -1 && ctx.mounted) {
+        _isManualSeek = true;
+        _currentAyahKey = ayahKey;
+        ctx.read<AyahKeyCubit>().changeCurrentAyahKey(ayahKey);
+        ctx.read<PlayerPositionCubit>().changeWordOffsetAndPreamble(
+          wordSegmentOffsetMs: 0,
+          isPreambleActive: false,
+          preambleLabel: null,
+        );
+        await audioPlayer.seek(
+          Duration(milliseconds: ayahWordStartMs),
+          index: targetIdx,
+        );
+        if (!audioPlayer.playing) {
+          await QuranAudioHandler.instance?.activateAudioSession();
+          await audioPlayer.play();
+        }
+        return true;
+      }
+    }
+
+    await playMultipleAyahAsPlaylist(
+      startAyahKey: "$surahNum:1",
+      endAyahKey: "$surahNum:$versesCount",
+      isInsideQuran: isInsideQuran,
+      reciterInfoModel: reciter,
+      initialIndex: (ayahNum - 1).clamp(0, versesCount - 1),
+      instantPlay: true,
+      allowContinuous: false,
+      includePreambleOverride: false,
+      explicitInitialPosition: ayahWordStartMs > 0
+          ? Duration(milliseconds: ayahWordStartMs)
+          : null,
+    );
+    return true;
+  }
+
+  /// Resumes the last persisted Continuous Mode session at its exact saved ms.
+  static Future<bool> resumeLastPlayback({bool isInsideQuran = false}) async {
+    final snapshot = PlaybackResumeStore.load();
+    if (snapshot == null) return false;
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null || !ctx.mounted) return false;
+
+    final reciter = ctx.read<ReciterCubit>().state;
+    if (!reciter.supportsContinuous) return false;
+    final surahNum = snapshot.surahNumber.clamp(1, 114);
+    final rawMeta = metaDataSurah["$surahNum"];
+    final versesCount = rawMeta != null
+        ? SurahInfoModel.fromMap(Map<String, dynamic>.from(rawMeta)).versesCount
+        : 7;
+    final parts = snapshot.ayahKey.split(":");
+    final ayahNum = int.tryParse(parts.last) ?? 1;
+
+    await playMultipleAyahAsPlaylist(
+      startAyahKey: "$surahNum:1",
+      endAyahKey: "$surahNum:$versesCount",
+      isInsideQuran: isInsideQuran,
+      reciterInfoModel: reciter,
+      initialIndex: (ayahNum - 1).clamp(0, versesCount - 1),
+      instantPlay: true,
+      explicitInitialPosition: Duration(milliseconds: snapshot.positionMs),
+    );
+    return true;
   }
 
   static Future<void> setSpeed(double speed) async {
@@ -1465,23 +1641,30 @@ class AudioPlayerManager {
     }
   }
 
+  static bool _useContinuousPlayback(ReciterInfoModel reciter) =>
+      ReciterCubit.currentPlaybackMode == AudioPlaybackMode.continuous &&
+      reciter.supportsContinuous;
+
   static Future<void> playSingleAyah({
     required String ayahKey,
     required ReciterInfoModel reciterInfoModel,
     required bool isInsideQuran,
     bool instantPlay = true,
     bool preserveRange = false,
+    bool allowContinuous = true,
   }) async {
     final requestId = ++_playbackRequestId;
     await _requestNotificationPermissionIfNeeded();
     if (requestId != _playbackRequestId) return;
-    _lastRetryAction = () => playSingleAyah(
-      ayahKey: ayahKey,
-      reciterInfoModel: reciterInfoModel,
-      isInsideQuran: isInsideQuran,
-      instantPlay: instantPlay,
-      preserveRange: preserveRange,
-    );
+    if (allowContinuous) {
+      _lastRetryAction = () => playSingleAyah(
+        ayahKey: ayahKey,
+        reciterInfoModel: reciterInfoModel,
+        isInsideQuran: isInsideQuran,
+        instantPlay: instantPlay,
+        preserveRange: preserveRange,
+      );
+    }
     QuranAudioHandler.instance?.setFallbackPlayHandler(
       () => playSingleAyah(
         ayahKey: ayahKey,
@@ -1505,14 +1688,51 @@ class AudioPlayerManager {
       await audioLoopCubit.clearRangeIfActive();
     }
 
-    if (isInsideQuran && reciterInfoModel.hasWordSegments) {
-      unawaited(context.read<ReciterCubit>().ensureActiveSegmentsReady());
+    final playerStateCubit = context.read<PlayerStateCubit>();
+    playerStateCubit.changeState(processingState: ProcessingState.loading);
+
+    final bool wantsContinuous =
+        allowContinuous && _useContinuousPlayback(reciterInfoModel);
+    final strategy = await resolvePlaybackStrategy(
+      context,
+      requestedReciter: reciterInfoModel,
+      targetAyahKey: ayahKey,
+      wantsContinuous: wantsContinuous,
+      requestId: requestId,
+    );
+    if (requestId != _playbackRequestId || !context.mounted) return;
+    if (strategy.shouldAbort) {
+      playerStateCubit.changeState(
+        isPlaying: false,
+        processingState: ProcessingState.idle,
+      );
+      return;
+    }
+
+    final bool useContinuous = strategy.useContinuous;
+    final ReciterInfoModel effectiveReciter = strategy.reciter;
+    if (!useContinuous && isInsideQuran && effectiveReciter.hasWordSegments) {
+      final reciterCubit = context.read<ReciterCubit>();
+      final segUrl = effectiveReciter.segmentsUrl;
+      if (segUrl != null &&
+          await SegmentedResourcesManager.isAlreadyDownloaded(segUrl)) {
+        await reciterCubit.ensureSegmentsForPlayback(
+          effectiveReciter,
+          continuous: false,
+        );
+      } else if (await AudioStorageHelper.hasInternetConnection()) {
+        unawaited(
+          reciterCubit.ensureSegmentsForPlayback(
+            effectiveReciter,
+            continuous: false,
+          ),
+        );
+      }
     }
 
     await _coordinator.acquire(_ownerId, onRelease: _releaseFromCoordinator);
     if (requestId != _playbackRequestId || !context.mounted) return;
 
-    // Ensure fresh listener state on active player
     isWordPlaying = false;
     context.read<WordPlayingStateCubit>().changeState(null);
     startListeningAudioPlayerState();
@@ -1520,7 +1740,6 @@ class AudioPlayerManager {
     final player = audioPlayer;
     final audioUICubit = context.read<AudioUiCubit>();
     final ayahKeyCubit = context.read<AyahKeyCubit>();
-    final playerStateCubit = context.read<PlayerStateCubit>();
     final double playbackSpeed = context
         .read<QuranViewCubit>()
         .state
@@ -1533,14 +1752,54 @@ class AudioPlayerManager {
 
     try {
       playerStateCubit.changeState(processingState: ProcessingState.loading);
-      final audioSource = await getAudioSourceFromAyahKey(
-        context,
-        ayahKey,
-        surahInfoModel,
-        reciterInfoModel,
-      );
+
+      AudioSource audioSource;
+      if (useContinuous) {
+        final clipItem = await ContinuousPlaybackEngine.buildSingleAyahClip(
+          context,
+          ayahKey: ayahKey,
+          reciter: effectiveReciter,
+        );
+        if (clipItem == null) {
+          playerStateCubit.changeState(
+            isPlaying: false,
+            processingState: ProcessingState.idle,
+          );
+          if (effectiveReciter.normalizedLink.isNotEmpty) {
+            await playSingleAyah(
+              ayahKey: ayahKey,
+              reciterInfoModel: effectiveReciter,
+              isInsideQuran: isInsideQuran,
+              instantPlay: instantPlay,
+              preserveRange: preserveRange,
+              allowContinuous: false,
+            );
+            return;
+          }
+          _showDebouncedPlaybackError(
+            "Audio timestamps not ready. Please check your connection or switch to Ayah-by-Ayah mode in Settings.",
+          );
+          return;
+        }
+        _isContinuousSession = true;
+        _continuousUsesPerAyahClips = true;
+        _continuousSources = [clipItem];
+        audioSource = clipItem.source;
+      } else {
+        _isContinuousSession = false;
+        _continuousUsesPerAyahClips = false;
+        _legacyHasPreambleTrack = false;
+        _continuousSources = const [];
+        audioSource = await getAudioSourceFromAyahKey(
+          context,
+          ayahKey,
+          surahInfoModel,
+          effectiveReciter,
+        );
+      }
       if (requestId != _playbackRequestId || !context.mounted) return;
 
+      _activeReciter = effectiveReciter;
       _playlistAyahKeys = [ayahKey];
       _uniqueAyahKeys = [ayahKey];
       _currentAyahKey = ayahKey;
@@ -1561,6 +1820,9 @@ class AudioPlayerManager {
           ayahList: [ayahKey],
         ),
       );
+      context.read<PlayerPositionCubit>().changeWordOffsetAndPreamble(
+        wordSegmentOffsetMs: _currentWordOffsetMs(0),
+      );
 
       await player.stop();
       await player.setAudioSource(audioSource, initialIndex: 0);
@@ -1571,6 +1833,9 @@ class AudioPlayerManager {
       );
       await player.setSpeed(playbackSpeed);
       QuranAudioHandler.instance?.refreshNotificationState();
+      if (strategy.infoMessage != null) {
+        _showInfoNotice(strategy.infoMessage!);
+      }
       if (instantPlay && requestId == _playbackRequestId) {
         await QuranAudioHandler.instance?.activateAudioSession();
         await player.play();
@@ -1585,7 +1850,46 @@ class AudioPlayerManager {
         isPlaying: false,
         processingState: ProcessingState.idle,
       );
-      if (!_isBenignPlayerError(e)) {
+      if (requestId == _playbackRequestId && !_isBenignPlayerError(e)) {
+        if (useContinuous && allowContinuous) {
+          final hasInternet = await AudioStorageHelper.hasInternetConnection();
+          final legacy = await AudioStorageHelper.findCachedLegacyAyahReciter(
+            ayahKey: ayahKey,
+            preferredReciter: effectiveReciter,
+            savedAyahReciter: ReciterCubit.getSavedAyahByAyahReciter(),
+          );
+          if (legacy != null) {
+            await playSingleAyah(
+              ayahKey: ayahKey,
+              reciterInfoModel: legacy,
+              isInsideQuran: isInsideQuran,
+              instantPlay: instantPlay,
+              preserveRange: preserveRange,
+              allowContinuous: false,
+            );
+            return;
+          }
+          if (hasInternet && effectiveReciter.normalizedLink.isNotEmpty) {
+            await playSingleAyah(
+              ayahKey: ayahKey,
+              reciterInfoModel: effectiveReciter,
+              isInsideQuran: isInsideQuran,
+              instantPlay: instantPlay,
+              preserveRange: preserveRange,
+              allowContinuous: false,
+            );
+            return;
+          }
+        }
+        if (!(await AudioStorageHelper.hasInternetConnection()) &&
+            context.mounted) {
+          await showOfflineNoCacheDialog(
+            context,
+            ayahKey: ayahKey,
+            reciter: effectiveReciter,
+          );
+          return;
+        }
         _showDebouncedPlaybackError("Unable to play audio. Please try again.");
       }
     }
@@ -1611,12 +1915,32 @@ class AudioPlayerManager {
       Map<String, dynamic>.from(rawMeta),
     );
     final int count = await getFilesCount(reciterInfoModel, surahInfoModel);
-    if (count >= surahInfoModel.versesCount) {
+    if (AudioStorageHelper.isSurahComplete(
+      surah: surahInfoModel,
+      downloadedFiles: count,
+      reciter: reciterInfoModel,
+    )) {
+      return true;
+    }
+    if (_useContinuousPlayback(reciterInfoModel) &&
+        await AudioStorageHelper.hasAnyOfflineLegacySurahDownload(
+          surah: surahInfoModel,
+          preferredReciter: reciterInfoModel,
+          savedAyahReciter: ReciterCubit.getSavedAyahByAyahReciter(),
+        )) {
       return true;
     }
 
     if (!context.mounted) return false;
     bool streamThisSession = false;
+    final isContinuous = _useContinuousPlayback(reciterInfoModel);
+    final int remainingUnits = isContinuous
+        ? 1
+        : (surahInfoModel.versesCount - count).clamp(
+            1,
+            surahInfoModel.versesCount,
+          );
+    final int totalUnits = isContinuous ? 1 : surahInfoModel.versesCount;
 
     await showDialog<void>(
       context: context,
@@ -1625,10 +1949,9 @@ class AudioPlayerManager {
         return AlertDialog(
           insetPadding: const EdgeInsets.all(14),
           title: Text(
-            l10n.audioDownloadAlert(
-              surahInfoModel.versesCount - count,
-              surahInfoModel.versesCount,
-            ),
+            isContinuous
+                ? "Surah ${getSurahName(dialogContext, surahInfoModel.id)} is not downloaded yet."
+                : l10n.audioDownloadAlert(remainingUnits, totalUnits),
           ),
           actions: [
             TextButton.icon(
@@ -1671,6 +1994,29 @@ class AudioPlayerManager {
     return streamThisSession;
   }
 
+  @visibleForTesting
+  static bool shouldPrependLegacyBismillah({
+    required List<String> uniqueAyahList,
+    required int initialUniqueIndex,
+    required bool includePreamble,
+    required bool isRangeActive,
+    required int perAyahRepeat,
+  }) {
+    if (!includePreamble || isRangeActive || perAyahRepeat > 1) return false;
+    if (initialUniqueIndex != 0 || uniqueAyahList.length <= 1) return false;
+    final firstParts = uniqueAyahList.first.split(":");
+    final firstSurah = int.tryParse(firstParts.first) ?? 1;
+    final firstAyah = int.tryParse(firstParts.last) ?? 1;
+    if (firstAyah != 1) return false;
+    if (firstSurah == 1 || firstSurah == 9) return false;
+    final rawMeta = metaDataSurah["$firstSurah"];
+    if (rawMeta != null) {
+      final info = SurahInfoModel.fromMap(Map<String, dynamic>.from(rawMeta));
+      if (info.noBismillah) return false;
+    }
+    return true;
+  }
+
   static Future<void> playMultipleAyahAsPlaylist({
     required String startAyahKey,
     required String endAyahKey,
@@ -1679,19 +2025,25 @@ class AudioPlayerManager {
     int initialIndex = 0,
     bool instantPlay = true,
     bool preserveRange = false,
+    Duration? explicitInitialPosition,
+    bool allowContinuous = true,
+    bool? includePreambleOverride,
   }) async {
     final requestId = ++_playbackRequestId;
     await _requestNotificationPermissionIfNeeded();
     if (requestId != _playbackRequestId) return;
-    _lastRetryAction = () => playMultipleAyahAsPlaylist(
-      startAyahKey: startAyahKey,
-      endAyahKey: endAyahKey,
-      isInsideQuran: isInsideQuran,
-      reciterInfoModel: reciterInfoModel,
-      initialIndex: initialIndex,
-      instantPlay: instantPlay,
-      preserveRange: preserveRange,
-    );
+    if (allowContinuous) {
+      _lastRetryAction = () => playMultipleAyahAsPlaylist(
+        startAyahKey: startAyahKey,
+        endAyahKey: endAyahKey,
+        isInsideQuran: isInsideQuran,
+        reciterInfoModel: reciterInfoModel,
+        initialIndex: initialIndex,
+        instantPlay: instantPlay,
+        preserveRange: preserveRange,
+        explicitInitialPosition: explicitInitialPosition,
+      );
+    }
     QuranAudioHandler.instance?.setFallbackPlayHandler(() {
       final ctx = navigatorKey.currentContext;
       int resumeIndex = initialIndex;
@@ -1719,22 +2071,6 @@ class AudioPlayerManager {
     }
     if (requestId != _playbackRequestId || !context.mounted) return;
 
-    final audioLoopCubit = context.read<AudioLoopCubit>();
-    if (!preserveRange) {
-      await audioLoopCubit.clearRangeIfActive();
-    }
-
-    if (isInsideQuran && reciterInfoModel.hasWordSegments) {
-      unawaited(context.read<ReciterCubit>().ensureActiveSegmentsReady());
-    }
-
-    await _coordinator.acquire(_ownerId, onRelease: _releaseFromCoordinator);
-    if (requestId != _playbackRequestId || !context.mounted) return;
-
-    isWordPlaying = false;
-    context.read<WordPlayingStateCubit>().changeState(null);
-    startListeningAudioPlayerState();
-
     final rawList = getListOfAyahKey(
       startAyahKey: startAyahKey,
       endAyahKey: endAyahKey,
@@ -1746,39 +2082,237 @@ class AudioPlayerManager {
       0,
       uniqueAyahList.length - 1,
     );
+    final String targetAyahKey = uniqueAyahList[safeUniqueIndex];
+
+    final audioLoopCubit = context.read<AudioLoopCubit>();
+    if (!preserveRange) {
+      await audioLoopCubit.clearRangeIfActive();
+    }
+
+    final playerStateCubit = context.read<PlayerStateCubit>();
+    playerStateCubit.changeState(processingState: ProcessingState.loading);
+
+    final bool wantsContinuous =
+        allowContinuous && _useContinuousPlayback(reciterInfoModel);
+    final strategy = await resolvePlaybackStrategy(
+      context,
+      requestedReciter: reciterInfoModel,
+      targetAyahKey: targetAyahKey,
+      wantsContinuous: wantsContinuous,
+      requestId: requestId,
+    );
+    if (requestId != _playbackRequestId || !context.mounted) return;
+    if (strategy.shouldAbort) {
+      playerStateCubit.changeState(
+        isPlaying: false,
+        processingState: ProcessingState.idle,
+      );
+      return;
+    }
+
+    final bool useContinuous = strategy.useContinuous;
+    final ReciterInfoModel effectiveReciter = strategy.reciter;
+    if (!useContinuous && isInsideQuran && effectiveReciter.hasWordSegments) {
+      final reciterCubit = context.read<ReciterCubit>();
+      final segUrl = effectiveReciter.segmentsUrl;
+      if (segUrl != null &&
+          await SegmentedResourcesManager.isAlreadyDownloaded(segUrl)) {
+        await reciterCubit.ensureSegmentsForPlayback(
+          effectiveReciter,
+          continuous: false,
+        );
+      } else if (await AudioStorageHelper.hasInternetConnection()) {
+        unawaited(
+          reciterCubit.ensureSegmentsForPlayback(
+            effectiveReciter,
+            continuous: false,
+          ),
+        );
+      }
+    }
+
+    await _coordinator.acquire(_ownerId, onRelease: _releaseFromCoordinator);
+    if (requestId != _playbackRequestId || !context.mounted) return;
+
+    isWordPlaying = false;
+    context.read<WordPlayingStateCubit>().changeState(null);
+    startListeningAudioPlayerState();
 
     final loopState = audioLoopCubit.state;
-    final int perAyahRepeat =
-        (loopState.isRangeActive && loopState.repeatEachAyah > 1)
-        ? loopState.repeatEachAyah
-        : 1;
-
-    final List<String> expandedKeys = perAyahRepeat <= 1
-        ? uniqueAyahList
-        : [
-            for (final key in uniqueAyahList)
-              for (int r = 0; r < perAyahRepeat; r++) key,
-          ];
-    final int playlistInitialIndex = safeUniqueIndex * perAyahRepeat;
-
     final player = audioPlayer;
     final audioUICubit = context.read<AudioUiCubit>();
     final ayahKeyCubit = context.read<AyahKeyCubit>();
-    final playerStateCubit = context.read<PlayerStateCubit>();
-    final double playbackSpeed = context
-        .read<QuranViewCubit>()
-        .state
-        .playbackSpeed;
+    final viewState = context.read<QuranViewCubit>().state;
+    final double playbackSpeed = viewState.playbackSpeed;
 
     try {
       playerStateCubit.changeState(processingState: ProcessingState.loading);
 
-      // Resolve downloaded paths once per unique key, then instantiate distinct
-      // AudioSource objects for every playlist entry so just_audio never
-      // shares a single AudioSource instance or duplicate MediaItem ID.
-      final List<AudioSource> playlistSources;
+      if (useContinuous) {
+        final bool effectiveIncludePreamble =
+            includePreambleOverride ?? viewState.includeSurahPreamble;
+        final plan = await ContinuousPlaybackEngine.buildPlaylistPlan(
+          context,
+          uniqueAyahList: uniqueAyahList,
+          initialUniqueIndex: safeUniqueIndex,
+          reciter: effectiveReciter,
+          loopState: loopState,
+          includeSurahPreamble: effectiveIncludePreamble,
+          explicitInitialPosition: explicitInitialPosition,
+        );
+        if (requestId != _playbackRequestId || !context.mounted) return;
+
+        if (plan == null || plan.items.isEmpty) {
+          playerStateCubit.changeState(
+            isPlaying: false,
+            processingState: ProcessingState.idle,
+          );
+          if (effectiveReciter.normalizedLink.isNotEmpty) {
+            await playMultipleAyahAsPlaylist(
+              startAyahKey: startAyahKey,
+              endAyahKey: endAyahKey,
+              isInsideQuran: isInsideQuran,
+              reciterInfoModel: effectiveReciter,
+              initialIndex: initialIndex,
+              instantPlay: instantPlay,
+              preserveRange: preserveRange,
+              allowContinuous: false,
+              includePreambleOverride: includePreambleOverride,
+            );
+            return;
+          }
+          _showDebouncedPlaybackError(
+            "Recitation timestamps unavailable. Check internet or switch to Ayah-by-Ayah mode in Settings.",
+          );
+          return;
+        }
+
+        _isContinuousSession = true;
+        _continuousUsesPerAyahClips = plan.usesPerAyahClips;
+        _legacyHasPreambleTrack = false;
+        _continuousSources = plan.items;
+        _activeReciter = effectiveReciter;
+
+        final int perAyahRepeat =
+            (loopState.isRangeActive && loopState.repeatEachAyah > 1)
+            ? loopState.repeatEachAyah
+            : 1;
+        _playlistAyahKeys = plan.usesPerAyahClips
+            ? [
+                for (final key in uniqueAyahList)
+                  for (int r = 0; r < perAyahRepeat; r++) key,
+              ]
+            : uniqueAyahList;
+        _uniqueAyahKeys = uniqueAyahList;
+        _currentAyahKey = uniqueAyahList[safeUniqueIndex];
+        _currentPlaybackSpeed = playbackSpeed;
+        _lastStreamIndex = plan.initialIndex;
+        _isManualSeek = false;
+
+        audioUICubit.showUI(true);
+        audioUICubit.expand(true);
+        audioUICubit.isPlayList(true);
+        audioUICubit.changeIsInsideQuran(isInsideQuran);
+
+        final initItem = plan.items[plan.initialIndex];
+        final initPosMs =
+            plan.initialPosition.inMilliseconds + initItem.clipStartMs;
+        final initResolved = !plan.usesPerAyahClips
+            ? SegmentedResourcesManager.resolvePositionInSurah(
+                initItem.surahNumber,
+                initPosMs,
+              )
+            : (ayahKey: null, preambleLabel: null, inPreamble: false);
+        context.read<PlayerPositionCubit>().changeWordOffsetAndPreamble(
+          wordSegmentOffsetMs: _currentWordOffsetMs(plan.initialIndex),
+          isPreambleActive: initResolved.inPreamble,
+          preambleLabel: initResolved.preambleLabel,
+        );
+        ayahKeyCubit.changeData(
+          AyahKeyManagement(
+            start: uniqueAyahList.first,
+            end: uniqueAyahList.last,
+            current: uniqueAyahList[safeUniqueIndex],
+            ayahList: uniqueAyahList,
+          ),
+        );
+        audioLoopCubit.updateCurrentAyahRepeat(1);
+
+        await player.stop();
+        await player.setAudioSources(
+          plan.items.map((e) => e.source).toList(),
+          initialIndex: plan.initialIndex,
+          initialPosition: plan.initialPosition,
+          shuffleOrder: DefaultShuffleOrder(),
+        );
+
+        final bool isSingleItem = plan.items.length == 1;
+        final LoopMode effectiveLoopMode =
+            (loopState.isRangeActive && isSingleItem)
+            ? LoopMode.off
+            : loopState.loopMode;
+        await player.setLoopMode(effectiveLoopMode);
+        await player.setSpeed(playbackSpeed);
+        QuranAudioHandler.instance?.refreshNotificationState();
+        if (strategy.infoMessage != null) {
+          _showInfoNotice(strategy.infoMessage!);
+        }
+
+        if (instantPlay && requestId == _playbackRequestId) {
+          await QuranAudioHandler.instance?.activateAudioSession();
+          await player.play();
+        }
+        return;
+      }
+
+      // Ayah-by-Ayah legacy pipeline
+      _isContinuousSession = false;
+      _continuousUsesPerAyahClips = false;
+      _continuousSources = const [];
+      _activeReciter = effectiveReciter;
+
+      final int perAyahRepeat =
+          (loopState.isRangeActive && loopState.repeatEachAyah > 1)
+          ? loopState.repeatEachAyah
+          : 1;
+      final bool effectiveIncludePreamble =
+          includePreambleOverride ?? viewState.includeSurahPreamble;
+      bool includeBismillahTrack = shouldPrependLegacyBismillah(
+        uniqueAyahList: uniqueAyahList,
+        initialUniqueIndex: safeUniqueIndex,
+        includePreamble: effectiveIncludePreamble,
+        isRangeActive: loopState.isRangeActive,
+        perAyahRepeat: perAyahRepeat,
+      );
+      if (includeBismillahTrack &&
+          !(await AudioStorageHelper.hasInternetConnection())) {
+        final cachedBismillah =
+            await AudioStorageHelper.getCachedLegacyAyahPath(
+              ayahKey: "1:1",
+              reciter: effectiveReciter,
+            );
+        if (cachedBismillah == null) {
+          includeBismillahTrack = false;
+        }
+      }
+      if (requestId != _playbackRequestId || !context.mounted) return;
+
+      _legacyHasPreambleTrack = includeBismillahTrack;
+
+      final List<String> baseExpandedKeys = perAyahRepeat <= 1
+          ? uniqueAyahList
+          : [
+              for (final key in uniqueAyahList)
+                for (int r = 0; r < perAyahRepeat; r++) key,
+            ];
+      final List<String> expandedKeys = includeBismillahTrack
+          ? [uniqueAyahList.first, ...baseExpandedKeys]
+          : baseExpandedKeys;
+      final int playlistInitialIndex = safeUniqueIndex * perAyahRepeat;
+
+      final List<AudioSource> ayahSources;
       if (perAyahRepeat <= 1) {
-        playlistSources = await Future.wait(
+        ayahSources = await Future.wait(
           uniqueAyahList.map((ayahKey) {
             final surahNum = int.tryParse(ayahKey.split(":").first) ?? 1;
             final surahInfoModel = SurahInfoModel.fromMap(
@@ -1788,7 +2322,7 @@ class AudioPlayerManager {
               context,
               ayahKey,
               surahInfoModel,
-              reciterInfoModel,
+              effectiveReciter,
             );
           }),
         );
@@ -1799,26 +2333,56 @@ class AudioPlayerManager {
             final surahInfoModel = SurahInfoModel.fromMap(
               metaDataSurah["$surahNum"]!,
             );
-            final ayahNum = int.tryParse(ayahKey.split(":").last) ?? 1;
-            final String? localPath = await getDownloadedPathOfSurah(
-              surahInfoModel: surahInfoModel,
-              ayahNumber: ayahNum,
-              reciterInfoModel: reciterInfoModel,
-            );
+            final String? localPath =
+                await AudioStorageHelper.getCachedLegacyAyahPath(
+                  ayahKey: ayahKey,
+                  reciter: effectiveReciter,
+                );
             return [
               for (int r = 0; r < perAyahRepeat; r++)
                 _buildAudioSource(
                   context,
                   ayahKey,
                   surahInfoModel,
-                  reciterInfoModel,
+                  effectiveReciter,
                   localFilePath: localPath,
                   sourceIdSuffix: "r$r",
                 ),
             ];
           }),
         );
-        playlistSources = [for (final group in perAyahGroups) ...group];
+        ayahSources = [for (final group in perAyahGroups) ...group];
+      }
+
+      List<AudioSource> playlistSources = ayahSources;
+      if (includeBismillahTrack) {
+        final firstSurahNum =
+            int.tryParse(uniqueAyahList.first.split(":").first) ?? 2;
+        final fatihaMeta = SurahInfoModel.fromMap(
+          Map<String, dynamic>.from(metaDataSurah["1"]!),
+        );
+        final String? localBismillah =
+            await AudioStorageHelper.getCachedLegacyAyahPath(
+              ayahKey: "1:1",
+              reciter: effectiveReciter,
+            );
+        final bismillahSource = _buildAudioSource(
+          context,
+          "1:1",
+          fatihaMeta,
+          effectiveReciter,
+          localFilePath: localBismillah,
+          sourceIdSuffix: "preamble:$firstSurahNum",
+          titleOverride: "${getSurahName(context, firstSurahNum)} • Bismillah",
+          extrasOverride: {
+            "ayahKey": uniqueAyahList.first,
+            "surahId": firstSurahNum,
+            "ayahNumber": 0,
+            "reciterName": effectiveReciter.name,
+            "preamble": true,
+          },
+        );
+        playlistSources = [bismillahSource, ...ayahSources];
       }
       if (requestId != _playbackRequestId || !context.mounted) return;
 
@@ -1834,6 +2398,11 @@ class AudioPlayerManager {
       audioUICubit.isPlayList(true);
       audioUICubit.changeIsInsideQuran(isInsideQuran);
 
+      context.read<PlayerPositionCubit>().changeWordOffsetAndPreamble(
+        wordSegmentOffsetMs: 0,
+        isPreambleActive: includeBismillahTrack,
+        preambleLabel: includeBismillahTrack ? "Bismillah" : null,
+      );
       ayahKeyCubit.changeData(
         AyahKeyManagement(
           start: uniqueAyahList.first,
@@ -1848,6 +2417,10 @@ class AudioPlayerManager {
       await player.setAudioSources(
         playlistSources,
         initialIndex: playlistInitialIndex,
+        initialPosition:
+            (!includeBismillahTrack && explicitInitialPosition != null)
+            ? explicitInitialPosition
+            : Duration.zero,
         shuffleOrder: DefaultShuffleOrder(),
       );
 
@@ -1859,6 +2432,9 @@ class AudioPlayerManager {
       await player.setLoopMode(effectiveLoopMode);
       await player.setSpeed(playbackSpeed);
       QuranAudioHandler.instance?.refreshNotificationState();
+      if (strategy.infoMessage != null) {
+        _showInfoNotice(strategy.infoMessage!);
+      }
 
       if (instantPlay && requestId == _playbackRequestId) {
         await QuranAudioHandler.instance?.activateAudioSession();
@@ -1874,7 +2450,52 @@ class AudioPlayerManager {
         isPlaying: false,
         processingState: ProcessingState.idle,
       );
-      if (!_isBenignPlayerError(e)) {
+      if (requestId == _playbackRequestId && !_isBenignPlayerError(e)) {
+        if (useContinuous && allowContinuous) {
+          final hasInternet = await AudioStorageHelper.hasInternetConnection();
+          final legacy = await AudioStorageHelper.findCachedLegacyAyahReciter(
+            ayahKey: targetAyahKey,
+            preferredReciter: effectiveReciter,
+            savedAyahReciter: ReciterCubit.getSavedAyahByAyahReciter(),
+          );
+          if (legacy != null) {
+            await playMultipleAyahAsPlaylist(
+              startAyahKey: startAyahKey,
+              endAyahKey: endAyahKey,
+              isInsideQuran: isInsideQuran,
+              reciterInfoModel: legacy,
+              initialIndex: initialIndex,
+              instantPlay: instantPlay,
+              preserveRange: preserveRange,
+              allowContinuous: false,
+              includePreambleOverride: includePreambleOverride,
+            );
+            return;
+          }
+          if (hasInternet && effectiveReciter.normalizedLink.isNotEmpty) {
+            await playMultipleAyahAsPlaylist(
+              startAyahKey: startAyahKey,
+              endAyahKey: endAyahKey,
+              isInsideQuran: isInsideQuran,
+              reciterInfoModel: effectiveReciter,
+              initialIndex: initialIndex,
+              instantPlay: instantPlay,
+              preserveRange: preserveRange,
+              allowContinuous: false,
+              includePreambleOverride: includePreambleOverride,
+            );
+            return;
+          }
+        }
+        if (!(await AudioStorageHelper.hasInternetConnection()) &&
+            context.mounted) {
+          await showOfflineNoCacheDialog(
+            context,
+            ayahKey: targetAyahKey,
+            reciter: effectiveReciter,
+          );
+          return;
+        }
         _showDebouncedPlaybackError("Unable to load recitation playlist.");
       }
     }
@@ -1901,7 +2522,6 @@ class AudioPlayerManager {
         ? context.read<WordPlayingStateCubit>()
         : null;
 
-    // Tapping the active word toggles playback off cleanly
     if (isWordPlaying && wordPlayingCubit?.state == wordKey) {
       await stopWordPlayback();
       return;
@@ -1916,7 +2536,6 @@ class AudioPlayerManager {
     wordPlayingCubit?.changeState(wordKey);
 
     try {
-      // Stop any running Quran playlist first, then acquire exclusive lease for word playback
       await stopListeningAudioPlayerState(hideUi: true);
       if (requestId != _playbackRequestId) return;
       await _coordinator.acquire(_ownerId, onRelease: _releaseFromCoordinator);
@@ -1975,7 +2594,6 @@ class AudioPlayerManager {
       if (requestId != _playbackRequestId) return;
       await player.play();
 
-      // Wait for completion or safety timeout
       await completer.future.timeout(
         const Duration(seconds: 15),
         onTimeout: () {},
@@ -1986,7 +2604,9 @@ class AudioPlayerManager {
         name: "AudioPlayerManager",
       );
       if (!_isBenignPlayerError(e)) {
-        Fluttertoast.showToast(msg: "Unable to play word pronunciation.");
+        try {
+          Fluttertoast.showToast(msg: "Unable to play word pronunciation.");
+        } catch (_) {}
       }
     } finally {
       _wordPlayerSub?.cancel();
@@ -2046,13 +2666,11 @@ class AudioPlayerManager {
     ReciterInfoModel reciter, {
     String? sourceIdSuffix,
   }) async {
-    final parts = ayahKey.split(":");
-    final int ayahNumber = int.tryParse(parts.last) ?? 1;
-    final String? audioFilePath = await getDownloadedPathOfSurah(
-      surahInfoModel: surahInfoModel,
-      ayahNumber: ayahNumber,
-      reciterInfoModel: reciter,
-    );
+    final String? audioFilePath =
+        await AudioStorageHelper.getCachedLegacyAyahPath(
+          ayahKey: ayahKey,
+          reciter: reciter,
+        );
 
     return _buildAudioSource(
       context,
@@ -2071,11 +2689,13 @@ class AudioPlayerManager {
     ReciterInfoModel reciter, {
     String? localFilePath,
     String? sourceIdSuffix,
+    String? titleOverride,
+    Map<String, dynamic>? extrasOverride,
   }) {
     final parts = ayahKey.split(":");
     final int ayahNumber = int.tryParse(parts.last) ?? 1;
     final String surahTitle = getSurahName(context, surahInfoModel.id);
-    final String mediaTitle = "$surahTitle • Ayah $ayahNumber";
+    final String mediaTitle = titleOverride ?? "$surahTitle • Ayah $ayahNumber";
     final String album =
         (reciter.style != null && reciter.style!.trim().isNotEmpty)
         ? "${reciter.name} (${reciter.style})"
@@ -2083,12 +2703,14 @@ class AudioPlayerManager {
     final Uri? artUri = (reciter.img != null && reciter.img!.isNotEmpty)
         ? Uri.tryParse(reciter.img!)
         : null;
-    final Map<String, dynamic> extras = {
-      "ayahKey": ayahKey,
-      "surahId": surahInfoModel.id,
-      "ayahNumber": ayahNumber,
-      "reciterName": reciter.name,
-    };
+    final Map<String, dynamic> extras =
+        extrasOverride ??
+        {
+          "ayahKey": ayahKey,
+          "surahId": surahInfoModel.id,
+          "ayahNumber": ayahNumber,
+          "reciterName": reciter.name,
+        };
     final String sourceId = sourceIdSuffix != null
         ? "$ayahKey#$sourceIdSuffix"
         : ayahKey;

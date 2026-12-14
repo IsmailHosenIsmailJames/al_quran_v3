@@ -1,7 +1,9 @@
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/features/audio/data/models/audio_controller_ui_model.dart";
+import "package:al_quran_v3/src/features/audio/data/models/audio_player_position_model.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/player_position_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/player_state_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
@@ -334,34 +336,79 @@ class SurahInfoHeaderBuilder extends StatelessWidget {
       return Column(
         children: [
           surahInfoHeader,
+          BlocBuilder<AudioUiCubit, AudioControllerUiState>(
+            buildWhen: (prev, curr) =>
+                prev.showUi != curr.showUi ||
+                prev.isInsideQuranPlayer != curr.isInsideQuranPlayer,
+            builder: (context, audioUiState) {
+              return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
+                buildWhen: (prev, curr) => prev.current != curr.current,
+                builder: (context, ayahKeyManagement) {
+                  return BlocBuilder<
+                    PlayerPositionCubit,
+                    AudioPlayerPositionModel
+                  >(
+                    buildWhen: (prev, curr) =>
+                        prev.isPreambleActive != curr.isPreambleActive,
+                    builder: (context, posState) {
+                      final bool highlightBismillah =
+                          audioUiState.showUi &&
+                          audioUiState.isInsideQuranPlayer &&
+                          posState.isPreambleActive &&
+                          ayahKeyManagement.current.startsWith(
+                            "${headerInfoModel.surahInfoModel.id}:",
+                          );
 
-          Container(
-            padding: const EdgeInsets.all(10),
-            margin: const EdgeInsets.all(10),
-            child: BlocBuilder<QuranViewCubit, QuranViewState>(
-              builder: (context, state) {
-                return ScriptProcessor(
-                  scriptInfo: ScriptInfo(
-                    surahNumber: 1,
-                    ayahNumber: 1,
-                    quranScriptType: state.quranScriptType,
-                    textStyle: TextStyle(
-                      fontSize: state.fontSize,
-                      height: state.lineHeight,
-                    ),
-                    limitWord: 4,
-                    textAlign: TextAlign.center,
-                    skipWordTap: false,
-                    showWordHighlights: false,
-                  ),
-                  themeState: context.read<ThemeCubit>().state,
-                  tajweedColorEnable:
-                      state.quranScriptType == QuranScriptType.uthmani
-                      ? state.useTajweedOnUthmani
-                      : state.useTajweedOnIndopak,
-                );
-              },
-            ),
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        margin: const EdgeInsets.all(10),
+                        decoration: highlightBismillah
+                            ? BoxDecoration(
+                                color: themeState.primary.withValues(
+                                  alpha: 0.08,
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: themeState.primary,
+                                  width: 1.5,
+                                ),
+                              )
+                            : null,
+                        child: BlocBuilder<QuranViewCubit, QuranViewState>(
+                          builder: (context, state) {
+                            return ScriptProcessor(
+                              scriptInfo: ScriptInfo(
+                                surahNumber: 1,
+                                ayahNumber: 1,
+                                quranScriptType: state.quranScriptType,
+                                textStyle: TextStyle(
+                                  fontSize: state.fontSize,
+                                  height: state.lineHeight,
+                                ),
+                                limitWord: 4,
+                                textAlign: TextAlign.center,
+                                skipWordTap: false,
+                                showWordHighlights: false,
+                              ),
+                              themeState: context.read<ThemeCubit>().state,
+                              tajweedColorEnable:
+                                  state.quranScriptType ==
+                                      QuranScriptType.uthmani
+                                  ? state.useTajweedOnUthmani
+                                  : state.useTajweedOnIndopak,
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
+            },
           ),
           const Gap(10),
         ],

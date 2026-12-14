@@ -1,3 +1,4 @@
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
 
@@ -26,5 +27,7 @@ abstract class QuranViewState with _$QuranViewState {
     @Default(false) bool scrollWithRecitation,
     @Default(true) bool useAudioStream,
     @Default(1.0) double playbackSpeed,
+    @Default(AudioPlaybackMode.continuous) AudioPlaybackMode audioPlaybackMode,
+    @Default(true) bool includeSurahPreamble,
   }) = _QuranViewState;
 }

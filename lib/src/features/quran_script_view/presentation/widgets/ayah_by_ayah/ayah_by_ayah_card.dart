@@ -10,10 +10,12 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/audio/data/models/audio_controller_ui_model.dart";
+import "package:al_quran_v3/src/features/audio/data/models/audio_player_position_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/player_position_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/player_state_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/collections/presentation/widgets/popups/add_note_popup.dart";
@@ -503,98 +505,115 @@ class _AyahPlayButton extends StatelessWidget {
         final bool isPlayerActive =
             audioUiState.showUi && audioUiState.isInsideQuranPlayer;
 
-        return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
+        return BlocBuilder<PlayerPositionCubit, AudioPlayerPositionModel>(
           buildWhen: (prev, curr) =>
-              prev.current != curr.current &&
-              (prev.current == ayahKey || curr.current == ayahKey),
-          builder: (context, ayahKeyManagement) {
-            final bool isCurrent =
-                isPlayerActive && ayahKeyManagement.current == ayahKey;
-
-            return BlocBuilder<PlayerStateCubit, PlayerState>(
+              prev.isPreambleActive != curr.isPreambleActive,
+          builder: (context, posState) {
+            return BlocBuilder<AyahKeyCubit, AyahKeyManagement>(
               buildWhen: (prev, curr) =>
-                  isCurrent &&
-                  (prev.isPlaying != curr.isPlaying || prev.state != curr.state),
-              builder: (context, playerState) {
-                final bool isPlaying = isCurrent && playerState.isPlaying;
-                final bool isLoading =
-                    isCurrent &&
-                    (playerState.state == just_audio.ProcessingState.loading ||
-                        playerState.state ==
-                            just_audio.ProcessingState.buffering);
+                  prev.current != curr.current &&
+                  (prev.current == ayahKey || curr.current == ayahKey),
+              builder: (context, ayahKeyManagement) {
+                final bool isCurrent =
+                    isPlayerActive &&
+                    !posState.isPreambleActive &&
+                    ayahKeyManagement.current == ayahKey;
 
-                return SizedBox(
-                  height: 32,
-                  width: 32,
-                  child: IconButton(
-                    padding: EdgeInsets.zero,
-                    style: IconButton.styleFrom(
-                      backgroundColor: isCurrent
-                          ? themeState.primary
-                          : (isDark
-                                ? Colors.white.withValues(alpha: 0.05)
-                                : Colors.grey.shade100),
-                      foregroundColor: isCurrent
-                          ? Colors.white
-                          : themeState.primary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(
-                          color: isCurrent
+                return BlocBuilder<PlayerStateCubit, PlayerState>(
+                  buildWhen: (prev, curr) =>
+                      isCurrent &&
+                      (prev.isPlaying != curr.isPlaying ||
+                          prev.state != curr.state),
+                  builder: (context, playerState) {
+                    final bool isPlaying = isCurrent && playerState.isPlaying;
+                    final bool isLoading =
+                        isCurrent &&
+                        (playerState.state ==
+                                just_audio.ProcessingState.loading ||
+                            playerState.state ==
+                                just_audio.ProcessingState.buffering);
+
+                    return SizedBox(
+                      height: 32,
+                      width: 32,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          backgroundColor: isCurrent
                               ? themeState.primary
                               : (isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : Colors.grey.shade300),
-                        ),
-                      ),
-                    ),
-                    onPressed: () async {
-                      final reciter = context.read<ReciterCubit>().state;
-                      if (!isPlayerActive) {
-                        await AudioPlayerManager.playSingleAyah(
-                          ayahKey: ayahKey,
-                          reciterInfoModel: reciter,
-                          instantPlay: true,
-                          isInsideQuran: true,
-                        );
-                      } else if (isCurrent && isPlaying) {
-                        await AudioPlayerManager.pausePlayback();
-                      } else if (isCurrent) {
-                        await AudioPlayerManager.togglePlayPause();
-                      } else {
-                        final int playlistIdx = ayahKeyManagement.ayahList
-                            .indexOf(ayahKey);
-                        if (audioUiState.isPlayList && playlistIdx != -1) {
-                          await AudioPlayerManager.seekToAyahKey(ayahKey);
-                          if (!AudioPlayerManager.audioPlayer.playing) {
-                            await AudioPlayerManager.audioPlayer.play();
-                          }
-                        } else {
-                          await AudioPlayerManager.playSingleAyah(
-                            ayahKey: ayahKey,
-                            reciterInfoModel: reciter,
-                            instantPlay: true,
-                            isInsideQuran: true,
-                          );
-                        }
-                      }
-                    },
-                    icon: isLoading
-                        ? const SizedBox(
-                            height: 14,
-                            width: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
+                                    ? Colors.white.withValues(alpha: 0.05)
+                                    : Colors.grey.shade100),
+                          foregroundColor: isCurrent
+                              ? Colors.white
+                              : themeState.primary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                              color: isCurrent
+                                  ? themeState.primary
+                                  : (isDark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : Colors.grey.shade300),
                             ),
-                          )
-                        : Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 18,
                           ),
-                  ),
+                        ),
+                        onPressed: () async {
+                          final reciter = context.read<ReciterCubit>().state;
+                          if (!isPlayerActive) {
+                            await AudioPlayerManager.playSingleAyah(
+                              ayahKey: ayahKey,
+                              reciterInfoModel: reciter,
+                              instantPlay: true,
+                              isInsideQuran: true,
+                            );
+                          } else if (isCurrent && isPlaying) {
+                            await AudioPlayerManager.pausePlayback();
+                          } else if (isCurrent) {
+                            await AudioPlayerManager.togglePlayPause();
+                          } else {
+                            final int playlistIdx = ayahKeyManagement.ayahList
+                                .indexOf(ayahKey);
+                            final bool matchesReciter =
+                                AudioPlayerManager.isActiveReciterMatching(
+                                  reciter,
+                                  ReciterCubit.currentPlaybackMode,
+                                );
+                            if (matchesReciter &&
+                                audioUiState.isPlayList &&
+                                playlistIdx != -1) {
+                              await AudioPlayerManager.seekToAyahKey(ayahKey);
+                              if (!AudioPlayerManager.audioPlayer.playing) {
+                                await AudioPlayerManager.audioPlayer.play();
+                              }
+                            } else {
+                              await AudioPlayerManager.playSingleAyah(
+                                ayahKey: ayahKey,
+                                reciterInfoModel: reciter,
+                                instantPlay: true,
+                                isInsideQuran: true,
+                              );
+                            }
+                          }
+                        },
+                        icon: isLoading
+                            ? const SizedBox(
+                                height: 14,
+                                width: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(
+                                isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 18,
+                              ),
+                      ),
+                    );
+                  },
                 );
               },
             );
