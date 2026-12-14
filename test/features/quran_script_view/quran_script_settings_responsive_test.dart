@@ -36,7 +36,10 @@ void main() {
     await Hive.close();
   });
 
-  Widget createTestWidget({required Widget child}) {
+  Widget createTestWidget({
+    required Widget child,
+    ReciterCubit? reciterCubit,
+  }) {
     return MultiBlocProvider(
       providers: [
         BlocProvider(create: (context) => ThemeCubit()),
@@ -45,7 +48,9 @@ void main() {
         BlocProvider(create: (context) => AutoScrollCubit()),
         BlocProvider(create: (context) => AyahToHighlight()),
         BlocProvider(create: (context) => AyahKeyCubit()),
-        BlocProvider(create: (context) => ReciterCubit()),
+        reciterCubit != null
+            ? BlocProvider.value(value: reciterCubit)
+            : BlocProvider(create: (context) => ReciterCubit()),
         BlocProvider(create: (context) => AudioSleepTimerCubit()),
         BlocProvider(create: (context) => AudioUiCubit()),
         BlocProvider(create: (context) => PlayerPositionCubit()),
@@ -73,8 +78,14 @@ void main() {
           tester.view.resetDevicePixelRatio();
         });
 
+        final reciterCubit = (await tester.runAsync(
+          () async => ReciterCubit(),
+        ))!;
         await tester.pumpWidget(
-          createTestWidget(child: const QuranScriptSettings(asPage: true)),
+          createTestWidget(
+            reciterCubit: reciterCubit,
+            child: const QuranScriptSettings(asPage: true),
+          ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
@@ -88,6 +99,7 @@ void main() {
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
       },
     );
 
@@ -101,8 +113,14 @@ void main() {
           tester.view.resetDevicePixelRatio();
         });
 
+        final reciterCubit = (await tester.runAsync(
+          () async => ReciterCubit(),
+        ))!;
         await tester.pumpWidget(
-          createTestWidget(child: const QuranScriptSettings(asPage: true)),
+          createTestWidget(
+            reciterCubit: reciterCubit,
+            child: const QuranScriptSettings(asPage: true),
+          ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
@@ -116,6 +134,50 @@ void main() {
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
+      },
+    );
+
+    testWidgets(
+      "Compact Mushaf selector shows summary button and opens modal layout picker",
+      (tester) async {
+        tester.view.physicalSize = const Size(500, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final reciterCubit = (await tester.runAsync(
+          () async => ReciterCubit(),
+        ))!;
+        await tester.pumpWidget(
+          createTestWidget(
+            reciterCubit: reciterCubit,
+            child: const QuranScriptSettings(asPage: true),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        final pickerBtn = find.byKey(const Key("mushaf_layouts_picker_button"));
+        expect(pickerBtn, findsOneWidget);
+        expect(find.text("Layouts (4)"), findsOneWidget);
+        expect(find.text("Indopak 13 Line"), findsNothing);
+
+        await tester.ensureVisible(pickerBtn);
+        await tester.tap(pickerBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(find.text("Select Mushaf Layout"), findsOneWidget);
+        expect(find.text("Indopak 13 Line"), findsOneWidget);
+        expect(find.text("Indopak 15 Line"), findsOneWidget);
+        expect(find.text("Madinah Mushaf"), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
       },
     );
   });

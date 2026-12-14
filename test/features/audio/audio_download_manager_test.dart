@@ -9,7 +9,10 @@ import "package:al_quran_v3/src/core/services/platform_services.dart"
     as platform_services;
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/functions/theme_functions.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_download_manager.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_storage_helper.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/audio/data/resources/recitations.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_download_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
@@ -45,9 +48,11 @@ void main() {
     if (!Hive.isBoxOpen("user")) {
       await Hive.openBox("user");
     }
+    AudioDownloadManager.continuousProbeOverride = (_, _) async => true;
   });
 
   tearDownAll(() async {
+    AudioDownloadManager.continuousProbeOverride = null;
     app_main.applicationDataPath = prevAppDataPath;
     platform_services.applicationDataPath = prevPlatformServicePath;
     await Hive.close();
@@ -105,14 +110,19 @@ void main() {
         final stats = await AudioPlayerManager.getSurahStorageStats(
           reciter,
           surah,
+          mode: AudioPlaybackMode.ayahByAyah,
         );
         expect(stats.downloadedFiles, equals(2));
         expect(stats.totalBytes, equals(7));
 
-        await AudioPlayerManager.deleteReciterDownloads(reciter);
+        await AudioPlayerManager.deleteReciterDownloads(
+          reciter,
+          mode: AudioPlaybackMode.ayahByAyah,
+        );
         final afterStats = await AudioPlayerManager.getSurahStorageStats(
           reciter,
           surah,
+          mode: AudioPlaybackMode.ayahByAyah,
         );
         expect(afterStats.downloadedFiles, equals(0));
         expect(afterStats.totalBytes, equals(0));
@@ -121,12 +131,15 @@ void main() {
   });
 
   group("AudioDownloadScreen UI & scroll-to-surah", () {
-    Widget buildScreen({SurahInfoModel? initSurah}) {
+    Widget buildScreen({
+      SurahInfoModel? initSurah,
+      required ReciterCubit reciterCubit,
+    }) {
       return MultiBlocProvider(
         providers: [
           BlocProvider(create: (_) => ThemeCubit()),
           BlocProvider(create: (_) => LanguageCubit(null)),
-          BlocProvider(create: (_) => ReciterCubit()),
+          BlocProvider.value(value: reciterCubit),
           BlocProvider(create: (_) => AyahKeyCubit()),
           BlocProvider(create: (_) => AudioDownloadCubit()),
         ],
@@ -147,7 +160,10 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        await tester.pumpWidget(buildScreen());
+        final reciterCubit = (await tester.runAsync(
+          () async => ReciterCubit(),
+        ))!;
+        await tester.pumpWidget(buildScreen(reciterCubit: reciterCubit));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
 
@@ -156,6 +172,10 @@ void main() {
         expect(find.text("Used Storage"), findsOneWidget);
         expect(find.text("Download All"), findsOneWidget);
         expect(find.text("Delete All"), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
       },
     );
 
@@ -167,26 +187,27 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        // Pre-populate Surah 50 files as already downloaded so no network call is made.
-        final reciter = availableRecitations.first;
+        // Pre-populate Surah 50 as already downloaded so no network call is made.
+        final reciter = continuousRecitations.first;
         const surah50 = SurahInfoModel(
           id: 50,
           revelationPlace: "makkah",
           revelationOrder: 34,
           pagesRange: "518-520",
-          versesCount: 2,
+          versesCount: 45,
         );
-        final surah50Dir = AudioPlayerManager.getExpectedSurahDirectoryLocation(
-          surahInfoModel: surah50,
-          reciterInfoModel: reciter,
+        final surah50M4a = AudioStorageHelper.getExpectedContinuousSurahFile(
+          surahNumber: 50,
+          reciter: reciter,
         )!;
-        await tester.runAsync(() async {
-          await Directory(surah50Dir).create(recursive: true);
-          await File(p.join(surah50Dir, "001.mp3")).writeAsBytes([1, 2, 3]);
-          await File(p.join(surah50Dir, "002.mp3")).writeAsBytes([4, 5, 6]);
-        });
-
-        await tester.pumpWidget(buildScreen(initSurah: surah50));
+        final reciterCubit = (await tester.runAsync(() async {
+          await File(surah50M4a).parent.create(recursive: true);
+          await File(surah50M4a).writeAsBytes([1, 2, 3, 4]);
+          return ReciterCubit();
+        }))!;
+        await tester.pumpWidget(
+          buildScreen(initSurah: surah50, reciterCubit: reciterCubit),
+        );
         await tester.pump();
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 300)),
@@ -199,8 +220,14 @@ void main() {
         expect(find.text("surah050"), findsOneWidget);
 
         await tester.runAsync(
-          () => AudioPlayerManager.deleteReciterDownloads(reciter),
+          () => AudioPlayerManager.deleteReciterDownloads(
+            reciter,
+            mode: AudioPlaybackMode.continuous,
+          ),
         );
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
       },
     );
 
@@ -225,13 +252,16 @@ void main() {
           );
         final cubit = AudioDownloadCubit(backgroundDownloadService: fakeBg);
         await cubit.syncFromBackground();
+        final reciterCubit = (await tester.runAsync(
+          () async => ReciterCubit(),
+        ))!;
 
         await tester.pumpWidget(
           MultiBlocProvider(
             providers: [
               BlocProvider(create: (_) => ThemeCubit()),
               BlocProvider(create: (_) => LanguageCubit(null)),
-              BlocProvider(create: (_) => ReciterCubit()),
+              BlocProvider.value(value: reciterCubit),
               BlocProvider(create: (_) => AyahKeyCubit()),
               BlocProvider.value(value: cubit),
             ],
@@ -252,6 +282,9 @@ void main() {
         // Only the active-download banner shows a cancel button; Surah 1 stays downloadable for the active reciter.
         expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
 
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
         await cubit.close();
         fakeBg.dispose();
       },

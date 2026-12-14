@@ -7,6 +7,7 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/functions/theme_functions.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/audio/data/resources/recitations.dart";
 import "package:al_quran_v3/src/features/audio/domain/utils/segment_highlight_helper.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_loop_cubit.dart";
@@ -378,5 +379,89 @@ void main() {
       await ayahKeyCubit.close();
       await audioUiCubit.close();
     });
+
+    test(
+      "findWordStartMsInSegments extracts start offset and rejects invalid inputs",
+      () {
+        final segments = [
+          [1, 0, 540],
+          [2, 540, 1290],
+          [3, -25, 1800],
+        ];
+        expect(
+          findWordStartMsInSegments(segments: segments, wordNumber: 2),
+          equals(540),
+        );
+        expect(
+          findWordStartMsInSegments(segments: segments, wordNumber: 3),
+          equals(0),
+        );
+        expect(
+          findWordStartMsInSegments(segments: segments, wordNumber: 9),
+          isNull,
+        );
+        expect(
+          findWordStartMsInSegments(segments: null, wordNumber: 1),
+          isNull,
+        );
+      },
+    );
+
+    testWidgets(
+      "ShowPopupOfWord shows Play from here for Ayah-by-Ayah legacy reciters too",
+      (tester) async {
+        const surah = SurahInfoModel(
+          id: 1,
+          revelationPlace: "makkah",
+          revelationOrder: 5,
+          pagesRange: "1-1",
+          versesCount: 7,
+        );
+
+        final reciterCubit = (await tester.runAsync(() async {
+          final cubit = ReciterCubit();
+          await cubit.switchPlaybackMode(AudioPlaybackMode.ayahByAyah);
+          return cubit;
+        }))!;
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider(create: (_) => ThemeCubit()),
+              BlocProvider(create: (_) => LanguageCubit(null)),
+              BlocProvider(create: (_) => QuranViewCubit()),
+              BlocProvider.value(value: reciterCubit),
+              BlocProvider(create: (_) => AudioLoopCubit()),
+              BlocProvider(create: (_) => AudioSleepTimerCubit()),
+              BlocProvider(create: (_) => PlayerStateCubit()),
+              BlocProvider(create: (_) => PlayerPositionCubit()),
+              BlocProvider(create: (_) => WordPlayingStateCubit()),
+              BlocProvider(create: (_) => AyahKeyCubit()),
+              BlocProvider(create: (_) => AudioUiCubit()),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: Scaffold(
+                body: ShowPopupOfWord(
+                  wordKeys: ["1:1:1", "1:1:2", "1:1:3", "1:1:4"],
+                  surahInfoModel: surah,
+                  initWordIndex: 1,
+                  wordByWord: ["In", "Allah", "Most Gracious", "Most Merciful"],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text("Play from here"), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await tester.runAsync(() => reciterCubit.close());
+      },
+    );
   });
 }
