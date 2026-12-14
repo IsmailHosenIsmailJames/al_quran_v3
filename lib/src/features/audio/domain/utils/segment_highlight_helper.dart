@@ -32,3 +32,23 @@ String? findActiveWordKeyForSegments({
   }
   return null;
 }
+
+/// Returns the start offset (in milliseconds) for 1-based [wordNumber]
+/// inside a single Ayah's `[wordNumber, startMs, endMs]` [segments] list.
+int? findWordStartMsInSegments({
+  required List<List>? segments,
+  required int wordNumber,
+}) {
+  if (segments == null || segments.isEmpty || wordNumber <= 0) return null;
+  for (final raw in segments) {
+    if (raw.length < 3) continue;
+    final dynamic rawWordNum = raw[0];
+    final dynamic rawStart = raw[1];
+    if (rawWordNum is! num || rawStart is! num) continue;
+    if (rawWordNum.toInt() == wordNumber) {
+      final int startMs = rawStart.toInt();
+      return startMs < 0 ? 0 : startMs;
+    }
+  }
+  return null;
+}

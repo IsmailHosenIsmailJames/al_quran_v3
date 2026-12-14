@@ -8,5 +8,8 @@ abstract class AudioPlayerPositionModel with _$AudioPlayerPositionModel {
     Duration? currentDuration,
     Duration? totalDuration,
     Duration? bufferDuration,
+    @Default(0) int wordSegmentOffsetMs,
+    @Default(false) bool isPreambleActive,
+    String? preambleLabel,
   }) = _AudioPlayerPositionModel;
 }

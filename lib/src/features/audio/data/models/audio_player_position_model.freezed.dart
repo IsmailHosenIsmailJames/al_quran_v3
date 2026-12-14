@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$AudioPlayerPositionModel {
 
- Duration? get currentDuration; Duration? get totalDuration; Duration? get bufferDuration;
+ Duration? get currentDuration; Duration? get totalDuration; Duration? get bufferDuration; int get wordSegmentOffsetMs; bool get isPreambleActive; String? get preambleLabel;
 /// Create a copy of AudioPlayerPositionModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $AudioPlayerPositionModelCopyWith<AudioPlayerPositionModel> get copyWith => _$Au
 @override
 bool operator ==(Object other) {
   final _this = this as AudioPlayerPositionModel;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AudioPlayerPositionModel&&(identical(other.currentDuration, _this.currentDuration) || other.currentDuration == _this.currentDuration)&&(identical(other.totalDuration, _this.totalDuration) || other.totalDuration == _this.totalDuration)&&(identical(other.bufferDuration, _this.bufferDuration) || other.bufferDuration == _this.bufferDuration));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AudioPlayerPositionModel&&(identical(other.currentDuration, _this.currentDuration) || other.currentDuration == _this.currentDuration)&&(identical(other.totalDuration, _this.totalDuration) || other.totalDuration == _this.totalDuration)&&(identical(other.bufferDuration, _this.bufferDuration) || other.bufferDuration == _this.bufferDuration)&&(identical(other.wordSegmentOffsetMs, _this.wordSegmentOffsetMs) || other.wordSegmentOffsetMs == _this.wordSegmentOffsetMs)&&(identical(other.isPreambleActive, _this.isPreambleActive) || other.isPreambleActive == _this.isPreambleActive)&&(identical(other.preambleLabel, _this.preambleLabel) || other.preambleLabel == _this.preambleLabel));
 }
 
 
 @override
 int get hashCode {
   final _this = this as AudioPlayerPositionModel;
-  return Object.hash(runtimeType,_this.currentDuration,_this.totalDuration,_this.bufferDuration);
+  return Object.hash(runtimeType,_this.currentDuration,_this.totalDuration,_this.bufferDuration,_this.wordSegmentOffsetMs,_this.isPreambleActive,_this.preambleLabel);
 }
 
 @override
 String toString() {
   final _this = this as AudioPlayerPositionModel;
-  return 'AudioPlayerPositionModel(currentDuration: ${_this.currentDuration}, totalDuration: ${_this.totalDuration}, bufferDuration: ${_this.bufferDuration})';
+  return 'AudioPlayerPositionModel(currentDuration: ${_this.currentDuration}, totalDuration: ${_this.totalDuration}, bufferDuration: ${_this.bufferDuration}, wordSegmentOffsetMs: ${_this.wordSegmentOffsetMs}, isPreambleActive: ${_this.isPreambleActive}, preambleLabel: ${_this.preambleLabel})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $AudioPlayerPositionModelCopyWith<$Res>  {
   factory $AudioPlayerPositionModelCopyWith(AudioPlayerPositionModel value, $Res Function(AudioPlayerPositionModel) _then) = _$AudioPlayerPositionModelCopyWithImpl;
 @useResult
 $Res call({
- Duration? currentDuration, Duration? totalDuration, Duration? bufferDuration
+ Duration? currentDuration, Duration? totalDuration, Duration? bufferDuration, int wordSegmentOffsetMs, bool isPreambleActive, String? preambleLabel
 });
 
 
@@ -68,12 +68,15 @@ class _$AudioPlayerPositionModelCopyWithImpl<$Res>
 
 /// Create a copy of AudioPlayerPositionModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? currentDuration = freezed,Object? totalDuration = freezed,Object? bufferDuration = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? currentDuration = freezed,Object? totalDuration = freezed,Object? bufferDuration = freezed,Object? wordSegmentOffsetMs = null,Object? isPreambleActive = null,Object? preambleLabel = freezed,}) {
   return _then(AudioPlayerPositionModel(
 currentDuration: freezed == currentDuration ? _self.currentDuration : currentDuration // ignore: cast_nullable_to_non_nullable
 as Duration?,totalDuration: freezed == totalDuration ? _self.totalDuration : totalDuration // ignore: cast_nullable_to_non_nullable
 as Duration?,bufferDuration: freezed == bufferDuration ? _self.bufferDuration : bufferDuration // ignore: cast_nullable_to_non_nullable
-as Duration?,
+as Duration?,wordSegmentOffsetMs: null == wordSegmentOffsetMs ? _self.wordSegmentOffsetMs : wordSegmentOffsetMs // ignore: cast_nullable_to_non_nullable
+as int,isPreambleActive: null == isPreambleActive ? _self.isPreambleActive : isPreambleActive // ignore: cast_nullable_to_non_nullable
+as bool,preambleLabel: freezed == preambleLabel ? _self.preambleLabel : preambleLabel // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -158,10 +161,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Duration? currentDuration,  Duration? totalDuration,  Duration? bufferDuration)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Duration? currentDuration,  Duration? totalDuration,  Duration? bufferDuration,  int wordSegmentOffsetMs,  bool isPreambleActive,  String? preambleLabel)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _AudioPlayerPositionModel() when $default != null:
-return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration);case _:
+return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration,_that.wordSegmentOffsetMs,_that.isPreambleActive,_that.preambleLabel);case _:
   return orElse();
 
 }
@@ -179,10 +182,10 @@ return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration);
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Duration? currentDuration,  Duration? totalDuration,  Duration? bufferDuration)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Duration? currentDuration,  Duration? totalDuration,  Duration? bufferDuration,  int wordSegmentOffsetMs,  bool isPreambleActive,  String? preambleLabel)  $default,) {final _that = this;
 switch (_that) {
 case _AudioPlayerPositionModel():
-return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration);case _:
+return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration,_that.wordSegmentOffsetMs,_that.isPreambleActive,_that.preambleLabel);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -199,10 +202,10 @@ return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration);
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Duration? currentDuration,  Duration? totalDuration,  Duration? bufferDuration)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Duration? currentDuration,  Duration? totalDuration,  Duration? bufferDuration,  int wordSegmentOffsetMs,  bool isPreambleActive,  String? preambleLabel)?  $default,) {final _that = this;
 switch (_that) {
 case _AudioPlayerPositionModel() when $default != null:
-return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration);case _:
+return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration,_that.wordSegmentOffsetMs,_that.isPreambleActive,_that.preambleLabel);case _:
   return null;
 
 }
@@ -214,12 +217,15 @@ return $default(_that.currentDuration,_that.totalDuration,_that.bufferDuration);
 
 
 class _AudioPlayerPositionModel implements AudioPlayerPositionModel {
-  const _AudioPlayerPositionModel({this.currentDuration, this.totalDuration, this.bufferDuration});
+  const _AudioPlayerPositionModel({this.currentDuration, this.totalDuration, this.bufferDuration, this.wordSegmentOffsetMs = 0, this.isPreambleActive = false, this.preambleLabel});
   
 
 @override final  Duration? currentDuration;
 @override final  Duration? totalDuration;
 @override final  Duration? bufferDuration;
+@override@JsonKey() final  int wordSegmentOffsetMs;
+@override@JsonKey() final  bool isPreambleActive;
+@override final  String? preambleLabel;
 
 /// Create a copy of AudioPlayerPositionModel
 /// with the given fields replaced by the non-null parameter values.
@@ -231,18 +237,18 @@ _$AudioPlayerPositionModelCopyWith<_AudioPlayerPositionModel> get copyWith => __
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _AudioPlayerPositionModel&&(identical(other.currentDuration, currentDuration) || other.currentDuration == currentDuration)&&(identical(other.totalDuration, totalDuration) || other.totalDuration == totalDuration)&&(identical(other.bufferDuration, bufferDuration) || other.bufferDuration == bufferDuration));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _AudioPlayerPositionModel&&(identical(other.currentDuration, currentDuration) || other.currentDuration == currentDuration)&&(identical(other.totalDuration, totalDuration) || other.totalDuration == totalDuration)&&(identical(other.bufferDuration, bufferDuration) || other.bufferDuration == bufferDuration)&&(identical(other.wordSegmentOffsetMs, wordSegmentOffsetMs) || other.wordSegmentOffsetMs == wordSegmentOffsetMs)&&(identical(other.isPreambleActive, isPreambleActive) || other.isPreambleActive == isPreambleActive)&&(identical(other.preambleLabel, preambleLabel) || other.preambleLabel == preambleLabel));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,currentDuration,totalDuration,bufferDuration);
+    return Object.hash(runtimeType,currentDuration,totalDuration,bufferDuration,wordSegmentOffsetMs,isPreambleActive,preambleLabel);
 }
 
 @override
 String toString() {
-    return 'AudioPlayerPositionModel(currentDuration: $currentDuration, totalDuration: $totalDuration, bufferDuration: $bufferDuration)';
+    return 'AudioPlayerPositionModel(currentDuration: $currentDuration, totalDuration: $totalDuration, bufferDuration: $bufferDuration, wordSegmentOffsetMs: $wordSegmentOffsetMs, isPreambleActive: $isPreambleActive, preambleLabel: $preambleLabel)';
 }
 
 
@@ -253,7 +259,7 @@ abstract mixin class _$AudioPlayerPositionModelCopyWith<$Res> implements $AudioP
   factory _$AudioPlayerPositionModelCopyWith(_AudioPlayerPositionModel value, $Res Function(_AudioPlayerPositionModel) _then) = __$AudioPlayerPositionModelCopyWithImpl;
 @override @useResult
 $Res call({
- Duration? currentDuration, Duration? totalDuration, Duration? bufferDuration
+ Duration? currentDuration, Duration? totalDuration, Duration? bufferDuration, int wordSegmentOffsetMs, bool isPreambleActive, String? preambleLabel
 });
 
 
@@ -270,12 +276,15 @@ class __$AudioPlayerPositionModelCopyWithImpl<$Res>
 
 /// Create a copy of AudioPlayerPositionModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? currentDuration = freezed,Object? totalDuration = freezed,Object? bufferDuration = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? currentDuration = freezed,Object? totalDuration = freezed,Object? bufferDuration = freezed,Object? wordSegmentOffsetMs = null,Object? isPreambleActive = null,Object? preambleLabel = freezed,}) {
   return _then(_AudioPlayerPositionModel(
 currentDuration: freezed == currentDuration ? _self.currentDuration : currentDuration // ignore: cast_nullable_to_non_nullable
 as Duration?,totalDuration: freezed == totalDuration ? _self.totalDuration : totalDuration // ignore: cast_nullable_to_non_nullable
 as Duration?,bufferDuration: freezed == bufferDuration ? _self.bufferDuration : bufferDuration // ignore: cast_nullable_to_non_nullable
-as Duration?,
+as Duration?,wordSegmentOffsetMs: null == wordSegmentOffsetMs ? _self.wordSegmentOffsetMs : wordSegmentOffsetMs // ignore: cast_nullable_to_non_nullable
+as int,isPreambleActive: null == isPreambleActive ? _self.isPreambleActive : isPreambleActive // ignore: cast_nullable_to_non_nullable
+as bool,preambleLabel: freezed == preambleLabel ? _self.preambleLabel : preambleLabel // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 

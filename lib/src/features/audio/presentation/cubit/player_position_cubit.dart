@@ -5,8 +5,24 @@ import "package:injectable/injectable.dart";
 @lazySingleton
 class PlayerPositionCubit extends Cubit<AudioPlayerPositionModel> {
   PlayerPositionCubit() : super(const AudioPlayerPositionModel());
-  void changeCurrentPosition(Duration? position) {
-    emit(state.copyWith(currentDuration: position));
+
+  void changeCurrentPosition(
+    Duration? position, {
+    int? wordSegmentOffsetMs,
+    bool? isPreambleActive,
+    String? preambleLabel,
+    bool clearPreamble = false,
+  }) {
+    emit(
+      state.copyWith(
+        currentDuration: position,
+        wordSegmentOffsetMs: wordSegmentOffsetMs ?? state.wordSegmentOffsetMs,
+        isPreambleActive:
+            clearPreamble ? false : (isPreambleActive ?? state.isPreambleActive),
+        preambleLabel:
+            clearPreamble ? null : (preambleLabel ?? state.preambleLabel),
+      ),
+    );
   }
 
   void changeBufferPosition(Duration? position) {
@@ -15,6 +31,20 @@ class PlayerPositionCubit extends Cubit<AudioPlayerPositionModel> {
 
   void changeTotalDuration(Duration? duration) {
     emit(state.copyWith(totalDuration: duration));
+  }
+
+  void changeWordOffsetAndPreamble({
+    required int wordSegmentOffsetMs,
+    bool isPreambleActive = false,
+    String? preambleLabel,
+  }) {
+    emit(
+      state.copyWith(
+        wordSegmentOffsetMs: wordSegmentOffsetMs,
+        isPreambleActive: isPreambleActive,
+        preambleLabel: preambleLabel,
+      ),
+    );
   }
 
   void changeData(AudioPlayerPositionModel audioPositionData) {

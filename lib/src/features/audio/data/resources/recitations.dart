@@ -1,4 +1,5 @@
 import 'package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart';
+import 'package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart';
 
 String baseOfSegmentsAudioResource =
     "audio/audio_with_segments_compressed/ayah-recitation";
@@ -10,6 +11,16 @@ List<Map<String, dynamic>> recitationsInfoList = [
     "style": "Murattal",
     "segments_url":
         "$baseOfSegmentsAudioResource-mishari-rashid-al-afasy-murattal-hafs-953.json.txt",
+    "continuous_slug": "mishari_rashid_alafasy_murattal",
+    "continuous_audio_url": ContinuousAudioConfig.reciterAudioBaseUrl(
+      "mishari_rashid_alafasy_murattal",
+    ),
+    "surah_segments_url": ContinuousAudioConfig.surahSegmentsUrl(
+      "mishari_rashid_alafasy_murattal",
+    ),
+    "surahs_meta_url": ContinuousAudioConfig.surahsMetaUrl(
+      "mishari_rashid_alafasy_murattal",
+    ),
 
     "img":
         "https://www.assabile.com/media/person/200x256/mishary-rashid-alafasy.png",
@@ -23,6 +34,16 @@ List<Map<String, dynamic>> recitationsInfoList = [
     "style": "Murattal",
     "segments_url":
         "$baseOfSegmentsAudioResource-abdul-basit-abdul-samad-murattal-hafs-950.json.txt",
+    "continuous_slug": "abdul_basit_abdus_samad_murattal",
+    "continuous_audio_url": ContinuousAudioConfig.reciterAudioBaseUrl(
+      "abdul_basit_abdus_samad_murattal",
+    ),
+    "surah_segments_url": ContinuousAudioConfig.surahSegmentsUrl(
+      "abdul_basit_abdus_samad_murattal",
+    ),
+    "surahs_meta_url": ContinuousAudioConfig.surahsMetaUrl(
+      "abdul_basit_abdus_samad_murattal",
+    ),
     "img":
         "https://www.assabile.com/media/person/200x256/abdelbasset-abdessamad.png",
     "bio":
@@ -69,6 +90,16 @@ List<Map<String, dynamic>> recitationsInfoList = [
     "style": "Murattal",
     "segments_url":
         "$baseOfSegmentsAudioResource-abdul-rahman-al-sudais-murattal-hafs-951.json.txt",
+    "continuous_slug": "abdur_rahman_as_sudais_murattal",
+    "continuous_audio_url": ContinuousAudioConfig.reciterAudioBaseUrl(
+      "abdur_rahman_as_sudais_murattal",
+    ),
+    "surah_segments_url": ContinuousAudioConfig.surahSegmentsUrl(
+      "abdur_rahman_as_sudais_murattal",
+    ),
+    "surahs_meta_url": ContinuousAudioConfig.surahsMetaUrl(
+      "abdur_rahman_as_sudais_murattal",
+    ),
 
     "img":
         "https://www.assabile.com/media/person/200x256/abdul-rahman-al-sudais.png",
@@ -104,6 +135,16 @@ List<Map<String, dynamic>> recitationsInfoList = [
     "name": "Saad Al-Ghamdi",
     "segments_url":
         "$baseOfSegmentsAudioResource-saad-al-ghamdi-murattal-hafs-954.json.txt",
+    "continuous_slug": "saad_al_ghamdi_murattal",
+    "continuous_audio_url": ContinuousAudioConfig.reciterAudioBaseUrl(
+      "saad_al_ghamdi_murattal",
+    ),
+    "surah_segments_url": ContinuousAudioConfig.surahSegmentsUrl(
+      "saad_al_ghamdi_murattal",
+    ),
+    "surahs_meta_url": ContinuousAudioConfig.surahsMetaUrl(
+      "saad_al_ghamdi_murattal",
+    ),
     "style": "Murattal",
     "img": "https://www.assabile.com/media/person/200x256/saad-el-ghamidi.png",
     "bio": "https://www.assabile.com/saad-el-ghamidi-4/saad-el-ghamidi.htm",
@@ -173,6 +214,16 @@ List<Map<String, dynamic>> recitationsInfoList = [
     "style": "Murattal",
     "segments_url":
         "$baseOfSegmentsAudioResource-maher-al-mu-aiqly-murattal-hafs-948.json.txt",
+    "continuous_slug": "maher_al_muaiqly_murattal",
+    "continuous_audio_url": ContinuousAudioConfig.reciterAudioBaseUrl(
+      "maher_al_muaiqly_murattal",
+    ),
+    "surah_segments_url": ContinuousAudioConfig.surahSegmentsUrl(
+      "maher_al_muaiqly_murattal",
+    ),
+    "surahs_meta_url": ContinuousAudioConfig.surahsMetaUrl(
+      "maher_al_muaiqly_murattal",
+    ),
     "img": "https://www.assabile.com/media/person/200x256/maher-al-mueaqly.png",
     "bio": "https://www.assabile.com/maher-al-mueaqly-33/maher-al-mueaqly.htm",
     "source": "EveryAyah.com",
@@ -370,6 +421,16 @@ List<Map<String, dynamic>> recitationsInfoList = [
     "name": "Yasser Ad-Dussary",
     "segments_url":
         "$baseOfSegmentsAudioResource-yasser-al-dosari-murattal-hafs-961.json.txt",
+    "continuous_slug": "yasser_ad_dussary_murattal",
+    "continuous_audio_url": ContinuousAudioConfig.reciterAudioBaseUrl(
+      "yasser_ad_dussary_murattal",
+    ),
+    "surah_segments_url": ContinuousAudioConfig.surahSegmentsUrl(
+      "yasser_ad_dussary_murattal",
+    ),
+    "surahs_meta_url": ContinuousAudioConfig.surahsMetaUrl(
+      "yasser_ad_dussary_murattal",
+    ),
     "style": "Murattal",
     "img":
         "https://www.assabile.com/media/person/200x256/yasser-al-dossari.png",
@@ -464,4 +525,8 @@ List<Map<String, dynamic>> recitationsInfoList = [
 
 final List<ReciterInfoModel> availableRecitations = recitationsInfoList
     .map((e) => ReciterInfoModel.fromMap(e))
+    .toList();
+
+final List<ReciterInfoModel> continuousRecitations = availableRecitations
+    .where((r) => r.supportsContinuous)
     .toList();
