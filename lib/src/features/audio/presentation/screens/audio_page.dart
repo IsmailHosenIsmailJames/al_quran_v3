@@ -7,6 +7,8 @@ import "package:al_quran_v3/src/core/utils/get_localized_ayah_key.dart";
 import "package:al_quran_v3/src/features/audio/data/models/audio_player_position_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/player/playback_resume_store.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_loop_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_sleep_timer_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
@@ -179,6 +181,7 @@ class _AudioPageState extends State<AudioPage> {
                           ),
                           const Gap(8),
                           // Range & Sleep Status Banners (if active)
+                          _buildResumeBanner(context, themeState, isDark),
                           _buildRangeStatusBanner(context, themeState, isDark),
                           _buildSleepTimerBanner(context, themeState, isDark),
                           // Listening Ayah Card
@@ -287,6 +290,7 @@ class _AudioPageState extends State<AudioPage> {
                         instantPlay: true,
                         initialIndex: toStartIndex,
                         reciterInfoModel: context.read<ReciterCubit>().state,
+                        includePreambleOverride: false,
                       );
                     },
                   );
@@ -352,6 +356,80 @@ class _AudioPageState extends State<AudioPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildResumeBanner(
+    BuildContext context,
+    ThemeState themeState,
+    bool isDark,
+  ) {
+    return BlocBuilder<PlayerStateCubit, PlayerState>(
+      builder: (context, playerState) {
+        if (AudioPlayerManager.hasActivePlayer) {
+          return const SizedBox.shrink();
+        }
+        final snapshot = PlaybackResumeStore.load();
+        if (snapshot == null ||
+            snapshot.mode != AudioPlaybackMode.continuous ||
+            ReciterCubit.currentPlaybackMode != AudioPlaybackMode.continuous) {
+          return const SizedBox.shrink();
+        }
+        final pos = Duration(milliseconds: snapshot.positionMs);
+        final mins = pos.inMinutes.toString().padLeft(2, "0");
+        final secs = (pos.inSeconds % 60).toString().padLeft(2, "0");
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: themeState.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: themeState.primary.withValues(alpha: 0.28),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                FluentIcons.history_20_regular,
+                size: 18,
+                color: themeState.primary,
+              ),
+              const Gap(8),
+              Expanded(
+                child: Text(
+                  "Resume ${getSurahName(context, snapshot.surahNumber)} • ${snapshot.ayahKey} ($mins:$secs)",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ),
+              const Gap(8),
+              FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  backgroundColor: themeState.primary,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => AudioPlayerManager.resumeLastPlayback(),
+                child: const Text(
+                  "Resume",
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -965,52 +1043,6 @@ class _AudioPageState extends State<AudioPage> {
                 : null,
           ),
           const Gap(4),
-
-          // Range / Memorize Mode
-          BlocBuilder<AudioLoopCubit, AudioLoopState>(
-            builder: (context, loopState) {
-              return IconButton(
-                tooltip: "Ayah Range & Memorization",
-                iconSize: 23,
-                visualDensity: VisualDensity.compact,
-                icon: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(
-                      Icons.playlist_play_rounded,
-                      color: loopState.isRangeActive
-                          ? themeState.primary
-                          : (isDark
-                                ? Colors.grey.shade500
-                                : Colors.grey.shade500),
-                    ),
-                    if (loopState.isRangeActive)
-                      Positioned(
-                        right: -1,
-                        top: 0,
-                        child: Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: themeState.primary,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                onPressed: () {
-                  final surahNumber = ayahKeyState.current.split(":")[0].toInt();
-                  final ayahNumber = ayahKeyState.current.split(":")[1].toInt();
-                  popupAyahRangeSelector(
-                    context,
-                    initialSurah: surahNumber,
-                    initialStartAyah: ayahNumber,
-                  );
-                },
-              );
-            },
-          ),
 
           // Sleep Timer
           BlocBuilder<AudioSleepTimerCubit, AudioSleepTimerState>(

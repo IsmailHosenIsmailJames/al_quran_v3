@@ -165,13 +165,32 @@ class _AudioControllerUiState extends State<AudioControllerUi> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    "${getSurahName(context, surahNumber)} • ${getAyahLocalized(context, state.current)}",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  BlocBuilder<PlayerPositionCubit, AudioPlayerPositionModel>(
+                    buildWhen: (prev, curr) =>
+                        prev.isPreambleActive != curr.isPreambleActive ||
+                        prev.preambleLabel != curr.preambleLabel,
+                    builder: (context, posState) {
+                      if (posState.isPreambleActive &&
+                          posState.preambleLabel != null) {
+                        return Text(
+                          "${getSurahName(context, surahNumber)} • ${posState.preambleLabel}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: themeState.primary,
+                          ),
+                        );
+                      }
+                      return Text(
+                        "${getSurahName(context, surahNumber)} • ${getAyahLocalized(context, state.current)}",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      );
+                    },
                   ),
                   BlocBuilder<ReciterCubit, ReciterInfoModel>(
                     builder: (context, reciter) {

@@ -3,6 +3,7 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/theme/values/values.dart";
 import "package:al_quran_v3/src/core/theme/widgets/theme_icon_button.dart";
+import "package:al_quran_v3/src/core/utils/navigator_key.dart";
 import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
@@ -204,46 +205,13 @@ class QuranScriptSettings extends StatelessWidget {
           const Gap(12),
           getScriptSelectionSegmentedButtons(context),
           const Gap(10),
-          _buildMushafLauncherCard(
+          _buildCompactMushafCard(
             context: context,
             appLocalizations: appLocalizations,
             themeState: themeState,
             isDark: isDark,
-            mushafType: MushafType.uthmani,
-            title: "${appLocalizations.mushaf} (${appLocalizations.quranScriptUthmani})",
-            subtitle: appLocalizations.madani15Line,
           ),
-          const Gap(8),
-          _buildMushafLauncherCard(
-            context: context,
-            appLocalizations: appLocalizations,
-            themeState: themeState,
-            isDark: isDark,
-            mushafType: MushafType.indopak,
-            title: "Indopak 13 Line",
-            subtitle: "847 Pages",
-          ),
-          const Gap(8),
-          _buildMushafLauncherCard(
-            context: context,
-            appLocalizations: appLocalizations,
-            themeState: themeState,
-            isDark: isDark,
-            mushafType: MushafType.hafizi,
-            title: "Indopak 15 Line",
-            subtitle: "610 Pages",
-          ),
-          const Gap(8),
-          _buildMushafLauncherCard(
-            context: context,
-            appLocalizations: appLocalizations,
-            themeState: themeState,
-            isDark: isDark,
-            mushafType: MushafType.madinah,
-            title: "Madinah Mushaf",
-            subtitle: "604 Pages • Classic",
-          ),
-          const Gap(14),
+          const Gap(12),
           // Live Ayah Preview
           Container(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -275,6 +243,343 @@ class QuranScriptSettings extends StatelessWidget {
     );
   }
 
+  List<({MushafType type, String title, String subtitle})> _mushafOptions(
+    AppLocalizations appLocalizations,
+  ) => [
+    (
+      type: MushafType.uthmani,
+      title:
+          "${appLocalizations.mushaf} (${appLocalizations.quranScriptUthmani})",
+      subtitle: appLocalizations.madani15Line,
+    ),
+    (
+      type: MushafType.indopak,
+      title: "Indopak 13 Line",
+      subtitle: "847 Pages",
+    ),
+    (
+      type: MushafType.hafizi,
+      title: "Indopak 15 Line",
+      subtitle: "610 Pages",
+    ),
+    (
+      type: MushafType.madinah,
+      title: "Madinah Mushaf",
+      subtitle: "604 Pages • Classic",
+    ),
+  ];
+
+  void _openMushaf(BuildContext context, MushafType mushafType) {
+    try {
+      context.read<AyahByAyahInScrollInfoCubit>().setPreferMushafView(true);
+    } catch (_) {
+      if (Hive.isBoxOpen("user")) {
+        Hive.box("user").put(
+          AyahByAyahInScrollInfoCubit.preferMushafViewKey,
+          true,
+        );
+      }
+    }
+    MushafTypePreference.setPreferredMushafType(mushafType);
+
+    final currentAyah = context.read<QuranViewCubit>().state.ayahKey;
+    final int targetPage = mushafType == MushafType.uthmani
+        ? (currentPage ?? getPageNumber(currentAyah) ?? 1)
+        : (currentPage != null
+              ? MushafPageHelper.convertPageBetweenTypes(
+                  currentPage!,
+                  from: MushafType.uthmani,
+                  to: mushafType,
+                )
+              : MushafPageHelper.getPageForAyahKey(currentAyah, mushafType));
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) {
+          switch (mushafType) {
+            case MushafType.indopak:
+              return IndopakMushafScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+            case MushafType.hafizi:
+              return HafiziMushafScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+            case MushafType.madinah:
+              return MadinahMushafScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+            case MushafType.uthmani:
+              return KfgqpcV4LayoutScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+          }
+        },
+      ),
+    );
+  }
+
+  Future<void> _showMushafPickerSheet({
+    required BuildContext context,
+    required AppLocalizations appLocalizations,
+    required ThemeState themeState,
+    required bool isDark,
+  }) async {
+    final options = _mushafOptions(appLocalizations);
+    final preferred = MushafTypePreference.getPreferredMushafType();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF1A1A1A) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        final maxHeight = MediaQuery.of(sheetCtx).size.height * 0.65;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Gap(10),
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.grey.shade700 : Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        FluentIcons.book_open_24_filled,
+                        size: 20,
+                        color: themeState.primary,
+                      ),
+                      const Gap(10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Select Mushaf Layout",
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: isDark ? Colors.white : Colors.grey.shade900,
+                              ),
+                            ),
+                            Text(
+                              "${options.length} editions available",
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(sheetCtx),
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.all(14),
+                    itemCount: options.length,
+                    separatorBuilder: (_, _) => const Gap(8),
+                    itemBuilder: (_, idx) {
+                      final opt = options[idx];
+                      final isSelected = opt.type == preferred;
+                      return _buildMushafLauncherCard(
+                        context: context,
+                        appLocalizations: appLocalizations,
+                        themeState: themeState,
+                        isDark: isDark,
+                        mushafType: opt.type,
+                        title: opt.title,
+                        subtitle: opt.subtitle,
+                        forceHighlight: isSelected,
+                        onSelectedBeforePush: () => Navigator.pop(sheetCtx),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCompactMushafCard({
+    required BuildContext context,
+    required AppLocalizations appLocalizations,
+    required ThemeState themeState,
+    required bool isDark,
+  }) {
+    if (!Hive.isBoxOpen("user")) {
+      return _buildCompactMushafCardBody(
+        context: context,
+        appLocalizations: appLocalizations,
+        themeState: themeState,
+        isDark: isDark,
+      );
+    }
+    return ValueListenableBuilder(
+      valueListenable: Hive.box("user").listenable(
+        keys: const [
+          MushafTypePreference.selectedMushafTypeKey,
+          "selected_quran_script_type",
+        ],
+      ),
+      builder: (_, _, _) => _buildCompactMushafCardBody(
+        context: context,
+        appLocalizations: appLocalizations,
+        themeState: themeState,
+        isDark: isDark,
+      ),
+    );
+  }
+
+  Widget _buildCompactMushafCardBody({
+    required BuildContext context,
+    required AppLocalizations appLocalizations,
+    required ThemeState themeState,
+    required bool isDark,
+  }) {
+    final options = _mushafOptions(appLocalizations);
+    final preferred = MushafTypePreference.getPreferredMushafType();
+    final activeOption = options.firstWhere(
+      (o) => o.type == preferred,
+      orElse: () => options.first,
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: themeState.primary.withValues(alpha: isDark ? 0.12 : 0.06),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: themeState.primary.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(12),
+              ),
+              onTap: () => _openMushaf(context, activeOption.type),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      FluentIcons.book_open_24_filled,
+                      size: 18,
+                      color: themeState.primary,
+                    ),
+                    const Gap(10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            activeOption.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : Colors.grey.shade900,
+                            ),
+                          ),
+                          Text(
+                            "${activeOption.subtitle} • Open",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark
+                                  ? Colors.grey.shade400
+                                  : Colors.grey.shade600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Container(
+            height: 28,
+            width: 1,
+            color: themeState.primary.withValues(alpha: 0.25),
+          ),
+          InkWell(
+            key: const Key("mushaf_layouts_picker_button"),
+            borderRadius: const BorderRadius.horizontal(
+              right: Radius.circular(12),
+            ),
+            onTap: () => _showMushafPickerSheet(
+              context: context,
+              appLocalizations: appLocalizations,
+              themeState: themeState,
+              isDark: isDark,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "Layouts (${options.length})",
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: themeState.primary,
+                    ),
+                  ),
+                  const Gap(2),
+                  Icon(
+                    Icons.unfold_more_rounded,
+                    size: 16,
+                    color: themeState.primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMushafLauncherCard({
     required BuildContext context,
     required AppLocalizations appLocalizations,
@@ -283,6 +588,8 @@ class QuranScriptSettings extends StatelessWidget {
     required MushafType mushafType,
     required String title,
     required String subtitle,
+    bool? forceHighlight,
+    VoidCallback? onSelectedBeforePush,
   }) {
     final bool preferMushaf =
         Hive.isBoxOpen("user") &&
@@ -292,66 +599,15 @@ class QuranScriptSettings extends StatelessWidget {
             ) ==
             true;
     final bool isPreferredType =
-        preferMushaf &&
-        MushafTypePreference.getPreferredMushafType() == mushafType;
+        forceHighlight ??
+        (preferMushaf &&
+            MushafTypePreference.getPreferredMushafType() == mushafType);
 
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () {
-        try {
-          context.read<AyahByAyahInScrollInfoCubit>().setPreferMushafView(true);
-        } catch (_) {
-          if (Hive.isBoxOpen("user")) {
-            Hive.box(
-              "user",
-            ).put(AyahByAyahInScrollInfoCubit.preferMushafViewKey, true);
-          }
-        }
-        MushafTypePreference.setPreferredMushafType(mushafType);
-
-        final currentAyah = context.read<QuranViewCubit>().state.ayahKey;
-        final int targetPage = mushafType == MushafType.uthmani
-            ? (currentPage ?? getPageNumber(currentAyah) ?? 1)
-            : (currentPage != null
-                  ? MushafPageHelper.convertPageBetweenTypes(
-                      currentPage!,
-                      from: MushafType.uthmani,
-                      to: mushafType,
-                    )
-                  : MushafPageHelper.getPageForAyahKey(
-                      currentAyah,
-                      mushafType,
-                    ));
-
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) {
-              switch (mushafType) {
-                case MushafType.indopak:
-                  return IndopakMushafScreen(
-                    initialPage: targetPage,
-                    autoDownload: true,
-                  );
-                case MushafType.hafizi:
-                  return HafiziMushafScreen(
-                    initialPage: targetPage,
-                    autoDownload: true,
-                  );
-                case MushafType.madinah:
-                  return MadinahMushafScreen(
-                    initialPage: targetPage,
-                    autoDownload: true,
-                  );
-                case MushafType.uthmani:
-                  return KfgqpcV4LayoutScreen(
-                    initialPage: targetPage,
-                    autoDownload: true,
-                  );
-              }
-            },
-          ),
-        );
+        onSelectedBeforePush?.call();
+        _openMushaf(context, mushafType);
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -976,13 +1232,23 @@ class QuranScriptSettings extends StatelessWidget {
               ayahKeyState: ayahState,
               currentIndex: currentIndex,
               onReciterChanged: (reciterInfoModel) async {
-                Navigator.pop(context);
                 final reciterCubit = context.read<ReciterCubit>();
+                final audioUiCubit = context.read<AudioUiCubit>();
+                final loopCubit = context.read<AudioLoopCubit>();
+                final bool wasPlaying =
+                    AudioPlayerManager.hasActivePlayer &&
+                    AudioPlayerManager.audioPlayer.playing;
+
+                Navigator.pop(context);
+
                 final bool isSuccess = await reciterCubit.changeReciter(
                   reciterInfoModel,
                 );
 
-                if (!isSuccess && reciterInfoModel.hasWordSegments) {
+                if (!isSuccess &&
+                    reciterInfoModel.hasWordSegmentsForMode(
+                      ReciterCubit.currentPlaybackMode,
+                    )) {
                   Fluttertoast.showToast(
                     msg:
                         "Reciter changed (word-by-word sync unavailable offline)",
@@ -991,13 +1257,11 @@ class QuranScriptSettings extends StatelessWidget {
                   Fluttertoast.showToast(msg: l10n.success);
                 }
 
-                if (!context.mounted) return;
-                final bool wasPlaying =
-                    AudioPlayerManager.hasActivePlayer &&
-                    AudioPlayerManager.audioPlayer.playing;
+                final effectiveCtx = navigatorKey.currentContext;
+                if (effectiveCtx == null || !effectiveCtx.mounted) return;
                 if (wasPlaying) {
-                  final audioUiState = context.read<AudioUiCubit>().state;
-                  final loopState = context.read<AudioLoopCubit>().state;
+                  final audioUiState = audioUiCubit.state;
+                  final loopState = loopCubit.state;
                   if (ayahState.ayahList.length > 1 ||
                       loopState.isRangeActive) {
                     await AudioPlayerManager.playMultipleAyahAsPlaylist(
@@ -1006,12 +1270,12 @@ class QuranScriptSettings extends StatelessWidget {
                       initialIndex: currentIndex,
                       isInsideQuran: audioUiState.isInsideQuranPlayer,
                       preserveRange: loopState.isRangeActive,
-                      reciterInfoModel: reciterInfoModel,
+                      reciterInfoModel: reciterCubit.state,
                     );
                   } else {
                     await AudioPlayerManager.playSingleAyah(
                       ayahKey: ayahState.current,
-                      reciterInfoModel: reciterInfoModel,
+                      reciterInfoModel: reciterCubit.state,
                       isInsideQuran: audioUiState.isInsideQuranPlayer,
                       preserveRange: loopState.isRangeActive,
                     );

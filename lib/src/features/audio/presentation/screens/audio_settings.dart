@@ -8,6 +8,9 @@ import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/theme/values/values.dart";
 import "package:al_quran_v3/src/core/utils/number_localization.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/player/audio_storage_helper.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/helpers/audio_functions.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/quran_view_state.dart";
@@ -34,6 +37,7 @@ class _AudioSettingsState extends State<AudioSettings>
     with WidgetsBindingObserver {
   Future<Map<String, List<Map<String, dynamic>>>>? _cacheFuture;
   Future<int>? _cacheSizeFuture;
+  Future<({int fileCount, int totalBytes})>? _legacyDownloadsFuture;
   bool _cacheInitialized = false;
   NotificationQuickControlMode _quickControlMode =
       BackgroundAudioHelper.getQuickControlMode();
@@ -84,6 +88,7 @@ class _AudioSettingsState extends State<AudioSettings>
     final l10n = AppLocalizations.of(context);
     _cacheFuture = getCategorizedCacheFilesWithSize(context, l10n);
     _cacheSizeFuture = justAudioCache();
+    _legacyDownloadsFuture = AudioStorageHelper.getLegacyAyahDownloadsStats();
   }
 
   @override
@@ -154,6 +159,14 @@ class _AudioSettingsState extends State<AudioSettings>
     final themeState = context.watch<ThemeCubit>().state;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+
+    final playbackModeCard = _buildSectionCard(
+      context,
+      isDark: isDark,
+      title: "Recitation Engine",
+      icon: FluentIcons.music_note_2_20_regular,
+      child: _buildPlaybackModeSection(context, themeState, isDark),
+    );
 
     final speedCard = _buildSectionCard(
       context,
@@ -259,6 +272,8 @@ class _AudioSettingsState extends State<AudioSettings>
                 flex: 5,
                 child: Column(
                   children: [
+                    playbackModeCard,
+                    const Gap(16),
                     speedCard,
                     const Gap(16),
                     streamCard,
@@ -282,6 +297,8 @@ class _AudioSettingsState extends State<AudioSettings>
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            playbackModeCard,
+            const Gap(16),
             speedCard,
             const Gap(16),
             streamCard,
@@ -764,6 +781,310 @@ class _AudioSettingsState extends State<AudioSettings>
                   ),
                 ),
               ),
+            const Gap(12),
+            FutureBuilder<({int fileCount, int totalBytes})>(
+              future: _legacyDownloadsFuture,
+              builder: (context, legacySnap) {
+                final legacy = legacySnap.data;
+                if (legacy == null || legacy.totalBytes <= 0) {
+                  return const SizedBox.shrink();
+                }
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              "Legacy Ayah-by-Ayah Downloads",
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const Gap(2),
+                            Text(
+                              "${legacy.fileCount} files • ${AudioStorageHelper.formatAudioStorageBytes(legacy.totalBytes)}",
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.grey.shade400
+                                    : Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFFDC2626),
+                        ),
+                        onPressed: () => _confirmCleanLegacyDownloads(
+                          context,
+                          l10n,
+                          legacy.totalBytes,
+                        ),
+                        icon: const Icon(
+                          FluentIcons.delete_16_regular,
+                          size: 16,
+                        ),
+                        label: Text(l10n.clean),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPlaybackModeSection(
+    BuildContext context,
+    ThemeState themeState,
+    bool isDark,
+  ) {
+    return BlocBuilder<QuranViewCubit, QuranViewState>(
+      buildWhen: (prev, curr) =>
+          prev.audioPlaybackMode != curr.audioPlaybackMode ||
+          prev.includeSurahPreamble != curr.includeSurahPreamble,
+      builder: (context, viewState) {
+        final mode = viewState.audioPlaybackMode;
+        final isContinuous = mode == AudioPlaybackMode.continuous;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildModeOptionTile(
+              title: "Continuous Surah (Recommended)",
+              subtitle:
+                  "Gapless surah recitation with precise word sync & instant seeking (6 R2 reciters).",
+              icon: FluentIcons.play_circle_20_filled,
+              selected: isContinuous,
+              themeState: themeState,
+              isDark: isDark,
+              onTap: () async {
+                if (isContinuous) return;
+                await AudioPlayerManager.stopPlayback(hideUi: true);
+                if (!context.mounted) return;
+                await context.read<ReciterCubit>().switchPlaybackMode(
+                  AudioPlaybackMode.continuous,
+                );
+                if (!context.mounted) return;
+                context.read<QuranViewCubit>().setViewOptions(
+                  audioPlaybackMode: AudioPlaybackMode.continuous,
+                );
+                Fluttertoast.showToast(
+                  msg: "Switched to Continuous Surah recitation",
+                );
+              },
+            ),
+            const Gap(8),
+            _buildModeOptionTile(
+              title: "Ayah-by-Ayah (Classic EveryAyah)",
+              subtitle:
+                  "Traditional per-ayah MP3 playback with all 43 reciters.",
+              icon: FluentIcons.text_bullet_list_square_20_regular,
+              selected: !isContinuous,
+              themeState: themeState,
+              isDark: isDark,
+              onTap: () async {
+                if (!isContinuous) return;
+                await AudioPlayerManager.stopPlayback(hideUi: true);
+                if (!context.mounted) return;
+                await context.read<ReciterCubit>().switchPlaybackMode(
+                  AudioPlaybackMode.ayahByAyah,
+                );
+                if (!context.mounted) return;
+                context.read<QuranViewCubit>().setViewOptions(
+                  audioPlaybackMode: AudioPlaybackMode.ayahByAyah,
+                );
+                Fluttertoast.showToast(
+                  msg: "Switched to Ayah-by-Ayah (EveryAyah) recitation",
+                );
+              },
+            ),
+            if (isContinuous) ...[
+              const Gap(12),
+              Divider(
+                height: 1,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.grey.shade200,
+              ),
+              const Gap(10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          "Include Surah Intro (Basmala / Isti'adha)",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        const Gap(2),
+                        Text(
+                          "Play reciter's natural Basmala/Isti'adha before Ayah 1 when starting a Surah.",
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isDark
+                                ? Colors.grey.shade400
+                                : Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Gap(10),
+                  Switch.adaptive(
+                    value: viewState.includeSurahPreamble,
+                    activeThumbColor: Colors.white,
+                    activeTrackColor: themeState.primary,
+                    onChanged: (value) {
+                      context.read<QuranViewCubit>().setViewOptions(
+                        includeSurahPreamble: value,
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildModeOptionTile({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool selected,
+    required ThemeState themeState,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: selected
+              ? themeState.primary.withValues(alpha: isDark ? 0.16 : 0.08)
+              : (isDark
+                    ? Colors.white.withValues(alpha: 0.03)
+                    : Colors.grey.shade50),
+          border: Border.all(
+            color: selected
+                ? themeState.primary
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.grey.shade300),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 22,
+              color: selected
+                  ? themeState.primary
+                  : (isDark ? Colors.grey.shade400 : Colors.grey.shade600),
+            ),
+            const Gap(12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      color: selected ? themeState.primary : null,
+                    ),
+                  ),
+                  const Gap(2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: isDark
+                          ? Colors.grey.shade400
+                          : Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Gap(8),
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              size: 20,
+              color: selected
+                  ? themeState.primary
+                  : (isDark ? Colors.grey.shade600 : Colors.grey.shade400),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmCleanLegacyDownloads(
+    BuildContext context,
+    AppLocalizations l10n,
+    int totalBytes,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Text(l10n.areYouSure),
+          content: Text(
+            "Delete old Ayah-by-Ayah downloaded MP3 files (${AudioStorageHelper.formatAudioStorageBytes(totalBytes)})? Continuous Surah downloads will not be affected.",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+              ),
+              onPressed: () async {
+                await AudioPlayerManager.stopPlayback(hideUi: true);
+                await AudioStorageHelper.deleteAllLegacyAyahDownloads();
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) {
+                  setState(() {
+                    _reloadCacheFutures();
+                  });
+                }
+              },
+              child: Text(l10n.delete),
+            ),
           ],
         );
       },

@@ -3,7 +3,9 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/core/theme/values/values.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/audio/data/resources/recitations.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:cached_network_image/cached_network_image.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:material_ui/material_ui.dart";
@@ -31,18 +33,25 @@ class _ChangeReciterState extends State<ChangeReciter> {
   final TextEditingController _searchController = TextEditingController();
   late ReciterInfoModel _selectedReciter;
   late List<ReciterInfoModel> _allReciters;
+  late AudioPlaybackMode _activeMode;
   String _selectedFilter = "all"; // 'all', 'wbw', 'murattal', 'mujawwad'
 
   @override
   void initState() {
     super.initState();
     _selectedReciter = widget.initReciterIndex;
-    final parsed = recitationsInfoList
-        .map((e) => ReciterInfoModel.fromMap(e))
-        .toList();
+    _activeMode = ReciterCubit.currentPlaybackMode;
+    final parsed = (_activeMode == AudioPlaybackMode.continuous &&
+            widget.isWordByWord != true)
+        ? continuousRecitations
+        : recitationsInfoList
+              .map((e) => ReciterInfoModel.fromMap(e))
+              .toList();
 
     if (widget.isWordByWord == true) {
-      _allReciters = parsed.where((e) => e.segmentsUrl != null).toList();
+      _allReciters = parsed
+          .where((e) => e.hasWordSegmentsForMode(_activeMode))
+          .toList();
       _selectedFilter = "wbw";
     } else {
       _allReciters = parsed;
@@ -60,7 +69,8 @@ class _ChangeReciterState extends State<ChangeReciter> {
     final query = _searchController.text.trim().toLowerCase();
     return _allReciters.where((reciter) {
       // Filter category check
-      if (_selectedFilter == "wbw" && reciter.segmentsUrl == null) {
+      if (_selectedFilter == "wbw" &&
+          !reciter.hasWordSegmentsForMode(_activeMode)) {
         return false;
       }
       if (_selectedFilter == "murattal" &&
@@ -118,11 +128,26 @@ class _ChangeReciterState extends State<ChangeReciter> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    l10n.selectReciter,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.selectReciter,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Gap(2),
+                      Text(
+                        _activeMode == AudioPlaybackMode.continuous &&
+                                widget.isWordByWord != true
+                            ? "${_allReciters.length} Continuous Surah reciters (R2)"
+                            : "${_allReciters.length} reciters available",
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.hintColor,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 IconButton(
@@ -182,10 +207,9 @@ class _ChangeReciterState extends State<ChangeReciter> {
             ),
           ),
 
-          const Gap(10),
-
-          // Filter Chips
-          if (widget.isWordByWord != true)
+          // Filter Chips (shown when catalog has multiple styles/reciters)
+          if (widget.isWordByWord != true && _allReciters.length > 6) ...[
+            const Gap(10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -193,7 +217,7 @@ class _ChangeReciterState extends State<ChangeReciter> {
                 children: [
                   _buildFilterChip("all", "All", themeState, isDark),
                   const Gap(8),
-                  _buildFilterChip("wbw", "Word-by-Word", themeState, isDark),
+                  _buildFilterChip("wbw", "Word Sync", themeState, isDark),
                   const Gap(8),
                   _buildFilterChip("murattal", "Murattal", themeState, isDark),
                   const Gap(8),
@@ -201,6 +225,7 @@ class _ChangeReciterState extends State<ChangeReciter> {
                 ],
               ),
             ),
+          ],
 
           const Gap(10),
           const Divider(height: 1),
@@ -236,7 +261,12 @@ class _ChangeReciterState extends State<ChangeReciter> {
                     ),
                     itemBuilder: (context, index) {
                       final reciter = filtered[index];
-                      final isSelected = _selectedReciter.link == reciter.link;
+                      final isSelected =
+                          _activeMode == AudioPlaybackMode.continuous &&
+                              reciter.supportsContinuous
+                          ? _selectedReciter.continuousSlug ==
+                                reciter.continuousSlug
+                          : _selectedReciter.link == reciter.link;
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -318,6 +348,8 @@ class _ChangeReciterState extends State<ChangeReciter> {
                                       children: [
                                         Text(
                                           reciter.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.titleSmall
                                               ?.copyWith(
                                                 fontWeight: FontWeight.w600,
@@ -326,70 +358,93 @@ class _ChangeReciterState extends State<ChangeReciter> {
                                                     : null,
                                               ),
                                         ),
-                                        const Gap(4),
-                                        Row(
-                                          children: [
+                                        const Gap(3),
+                                        Text(
+                                          [
                                             if (reciter.style != null &&
                                                 reciter.style!.isNotEmpty)
-                                              Text(
-                                                l10n.style(reciter.style!),
-                                                style: theme.textTheme.bodySmall
-                                                    ?.copyWith(
-                                                      color: theme
-                                                          .textTheme
-                                                          .bodySmall
-                                                          ?.color
-                                                          ?.withValues(
-                                                            alpha: 0.8,
-                                                          ),
-                                                    ),
-                                              ),
-                                            if (reciter.style != null &&
-                                                reciter.source != null)
-                                              const Text(" • "),
+                                              reciter.style!,
                                             if (reciter.source != null &&
                                                 reciter.source!.isNotEmpty)
-                                              Text(
-                                                l10n.source(reciter.source!),
-                                                style: theme.textTheme.bodySmall
-                                                    ?.copyWith(
-                                                      color: theme
-                                                          .textTheme
-                                                          .bodySmall
-                                                          ?.color
-                                                          ?.withValues(
-                                                            alpha: 0.8,
-                                                          ),
-                                                    ),
+                                              reciter.source!,
+                                          ].join(" • "),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.color
+                                                    ?.withValues(alpha: 0.78),
                                               ),
-                                          ],
                                         ),
-                                        if (reciter.segmentsUrl != null) ...[
+                                        if (reciter.hasWordSegmentsForMode(
+                                          _activeMode,
+                                        )) ...[
                                           const Gap(4),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: themeState.primary
-                                                  .withValues(alpha: 0.15),
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              "Word-by-word synced",
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w600,
-                                                color: themeState.primary,
+                                          Wrap(
+                                            spacing: 5,
+                                            runSpacing: 3,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 5,
+                                                  vertical: 1.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: themeState.primary
+                                                      .withValues(alpha: 0.15),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  "Word Sync",
+                                                  style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: themeState.primary,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
+                                              if (_activeMode ==
+                                                      AudioPlaybackMode
+                                                          .continuous &&
+                                                  reciter.supportsContinuous)
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                    horizontal: 5,
+                                                    vertical: 1.5,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.teal
+                                                        .withValues(
+                                                          alpha: 0.14,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          4,
+                                                        ),
+                                                  ),
+                                                  child: const Text(
+                                                    "Continuous",
+                                                    style: TextStyle(
+                                                      fontSize: 9.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Colors.teal,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ],
                                       ],
                                     ),
                                   ),
+                                  const Gap(8),
 
                                   // Selection Indicator
                                   AnimatedContainer(

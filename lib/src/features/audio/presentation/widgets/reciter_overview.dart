@@ -1,11 +1,13 @@
-import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/values/values.dart";
+import "package:al_quran_v3/src/core/utils/navigator_key.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
 import "package:al_quran_v3/src/features/audio/data/player/audio_player_manager.dart";
+import "package:al_quran_v3/src/features/audio/data/resources/continuous_audio_config.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_loop_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_ui_cubit.dart";
+import "package:al_quran_v3/src/features/audio/presentation/cubit/ayah_key_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/reciter_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/widgets/popup_change_reciter.dart";
 import "package:cached_network_image/cached_network_image.dart";
@@ -24,7 +26,6 @@ Widget getReciterWidget({
   int? currentIndex,
   bool? isWordByWord,
 }) {
-  final AppLocalizations l10n = AppLocalizations.of(context);
   final theme = Theme.of(context);
   final themeState = context.watch<ThemeCubit>().state;
   final isDark = theme.brightness == Brightness.dark;
@@ -39,45 +40,68 @@ Widget getReciterWidget({
           audioTabScreenState,
           onReciterChanged ??
               (ReciterInfoModel reciterInfoModel) async {
-                Navigator.pop(context);
                 final reciterCubit = context.read<ReciterCubit>();
+                final audioUiCubit = context.read<AudioUiCubit>();
+                final loopCubit = context.read<AudioLoopCubit>();
+                final ayahKeyCubit = context.read<AyahKeyCubit>();
+                final bool wasPlaying =
+                    AudioPlayerManager.hasActivePlayer &&
+                    AudioPlayerManager.audioPlayer.playing;
+                final bool hadActiveSession = AudioPlayerManager.hasActivePlayer;
+
+                Navigator.pop(context);
+
                 final bool segmentsReady = await reciterCubit.changeReciter(
                   reciterInfoModel,
                 );
-                if (!segmentsReady && reciterInfoModel.hasWordSegments) {
+                if (!segmentsReady &&
+                    reciterInfoModel.hasWordSegmentsForMode(
+                      ReciterCubit.currentPlaybackMode,
+                    )) {
                   Fluttertoast.showToast(
                     msg:
                         "Reciter changed (word-by-word sync unavailable offline)",
                   );
                 }
 
-                if (ayahKeyState != null && context.mounted) {
-                  final audioUiState = context.read<AudioUiCubit>().state;
-                  final loopState = context.read<AudioLoopCubit>().state;
-                  final bool wasPlaying =
-                      AudioPlayerManager.hasActivePlayer &&
-                      AudioPlayerManager.audioPlayer.playing;
-                  if (wasPlaying || audioUiState.showUi) {
-                    if (ayahKeyState.ayahList.length > 1 ||
-                        loopState.isRangeActive) {
-                      await AudioPlayerManager.playMultipleAyahAsPlaylist(
-                        startAyahKey: ayahKeyState.ayahList.first,
-                        endAyahKey: ayahKeyState.ayahList.last,
-                        isInsideQuran: audioUiState.isInsideQuranPlayer,
-                        reciterInfoModel: reciterInfoModel,
-                        initialIndex: currentIndex ?? 0,
-                        instantPlay: wasPlaying,
-                        preserveRange: loopState.isRangeActive,
-                      );
-                    } else {
-                      await AudioPlayerManager.playSingleAyah(
-                        ayahKey: ayahKeyState.current,
-                        reciterInfoModel: reciterInfoModel,
-                        isInsideQuran: audioUiState.isInsideQuranPlayer,
-                        instantPlay: wasPlaying,
-                        preserveRange: loopState.isRangeActive,
-                      );
-                    }
+                final effectiveContext = navigatorKey.currentContext;
+                if (effectiveContext == null || !effectiveContext.mounted) {
+                  return;
+                }
+                final audioUiState = audioUiCubit.state;
+                final loopState = loopCubit.state;
+                final effectiveAyahState = ayahKeyState ?? ayahKeyCubit.state;
+
+                if (wasPlaying ||
+                    (audioUiState.showUi && hadActiveSession)) {
+                  if (effectiveAyahState.ayahList.length > 1 ||
+                      loopState.isRangeActive) {
+                    final startKey = effectiveAyahState.ayahList.isNotEmpty
+                        ? effectiveAyahState.ayahList.first
+                        : effectiveAyahState.current;
+                    final endKey = effectiveAyahState.ayahList.isNotEmpty
+                        ? effectiveAyahState.ayahList.last
+                        : effectiveAyahState.current;
+                    final idx = effectiveAyahState.ayahList.indexOf(
+                      effectiveAyahState.current,
+                    );
+                    await AudioPlayerManager.playMultipleAyahAsPlaylist(
+                      startAyahKey: startKey,
+                      endAyahKey: endKey,
+                      isInsideQuran: audioUiState.isInsideQuranPlayer,
+                      reciterInfoModel: reciterCubit.state,
+                      initialIndex: idx >= 0 ? idx : (currentIndex ?? 0),
+                      instantPlay: wasPlaying,
+                      preserveRange: loopState.isRangeActive,
+                    );
+                  } else {
+                    await AudioPlayerManager.playSingleAyah(
+                      ayahKey: effectiveAyahState.current,
+                      reciterInfoModel: reciterCubit.state,
+                      isInsideQuran: audioUiState.isInsideQuranPlayer,
+                      instantPlay: wasPlaying,
+                      preserveRange: loopState.isRangeActive,
+                    );
                   }
                 }
               },
@@ -85,7 +109,7 @@ Widget getReciterWidget({
         );
       },
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(roundedRadius + 4),
           color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
@@ -99,8 +123,8 @@ Widget getReciterWidget({
           children: [
             // Reciter Avatar
             Container(
-              height: 62,
-              width: 62,
+              height: 54,
+              width: 54,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(roundedRadius),
                 border: Border.all(
@@ -157,7 +181,7 @@ Widget getReciterWidget({
                       ),
               ),
             ),
-            const Gap(14),
+            const Gap(12),
             // Details
             Expanded(
               child: Column(
@@ -178,49 +202,61 @@ Widget getReciterWidget({
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(3.5),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: themeState.primary.withValues(alpha: 0.1),
                         ),
                         child: Icon(
                           Icons.expand_more_rounded,
-                          size: 18,
+                          size: 17,
                           color: themeState.primary,
                         ),
                       ),
                     ],
                   ),
-                  const Gap(6),
+                  const Gap(4),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
+                    spacing: 4,
+                    runSpacing: 3,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (audioTabScreenState.style != null &&
-                          audioTabScreenState.style!.isNotEmpty)
+                      if ((audioTabScreenState.style?.isNotEmpty ?? false) ||
+                          (audioTabScreenState.source?.isNotEmpty ?? false))
                         _buildBadge(
                           context,
-                          label: l10n.style(audioTabScreenState.style!),
+                          label: [
+                            if (audioTabScreenState.style != null &&
+                                audioTabScreenState.style!.isNotEmpty)
+                              audioTabScreenState.style!,
+                            if (audioTabScreenState.source != null &&
+                                audioTabScreenState.source!.isNotEmpty)
+                              audioTabScreenState.source!,
+                          ].join(" • "),
                           icon: FluentIcons.music_note_2_16_regular,
                         ),
-                      if (audioTabScreenState.source != null &&
-                          audioTabScreenState.source!.isNotEmpty)
+                      if (audioTabScreenState.hasWordSegmentsForMode(
+                        ReciterCubit.currentPlaybackMode,
+                      ))
                         _buildBadge(
                           context,
-                          label: l10n.source(audioTabScreenState.source!),
-                          icon: FluentIcons.globe_16_regular,
-                        ),
-                      if (audioTabScreenState.segmentsUrl != null)
-                        _buildBadge(
-                          context,
-                          label: "Word-by-Word",
+                          label: "Word Sync",
                           isAccent: true,
                           icon: FluentIcons.text_bullet_list_square_16_regular,
+                        ),
+                      if (ReciterCubit.currentPlaybackMode ==
+                              AudioPlaybackMode.continuous &&
+                          audioTabScreenState.supportsContinuous)
+                        _buildBadge(
+                          context,
+                          label: "Continuous",
+                          isAccent: true,
+                          icon: FluentIcons.play_circle_20_regular,
                         ),
                     ],
                   ),
                   if (audioTabScreenState.bio != null) ...[
-                    const Gap(6),
+                    const Gap(4),
                     InkWell(
                       borderRadius: BorderRadius.circular(6),
                       onTap: () {
@@ -287,20 +323,20 @@ Widget _buildBadge(
       : Colors.grey.shade800;
 
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
     decoration: BoxDecoration(
       color: bgColor,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(5),
       border: isAccent
-          ? Border.all(color: themeState.primary.withValues(alpha: 0.3))
+          ? Border.all(color: themeState.primary.withValues(alpha: 0.25))
           : null,
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 11, color: fgColor),
-          const Gap(4),
+          Icon(icon, size: 10, color: fgColor),
+          const Gap(3),
         ],
         Flexible(
           child: Text(
@@ -308,7 +344,7 @@ Widget _buildBadge(
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: isAccent ? FontWeight.w600 : FontWeight.w500,
               color: fgColor,
             ),
