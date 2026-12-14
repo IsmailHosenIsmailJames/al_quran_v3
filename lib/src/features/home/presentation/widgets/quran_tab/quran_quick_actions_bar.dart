@@ -3,12 +3,16 @@ import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_state.dart";
 import "package:al_quran_v3/src/features/collections/presentation/screens/collection_page.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/hafizi_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_state.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/madinah_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/presentation/screens/quran_resources_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/jump_to_ayah/popup_jump_to_ayah.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
@@ -38,15 +42,39 @@ class QuranQuickActionsBar extends StatelessWidget {
     } catch (_) {
       indoPakState = null;
     }
+    IndoPakMushafState? hafiziState;
+    try {
+      hafiziState = context.watch<HafiziMushafCubit>().state;
+    } catch (_) {
+      hafiziState = null;
+    }
+    IndoPakMushafState? madinahState;
+    try {
+      madinahState = context.watch<MadinahMushafCubit>().state;
+    } catch (_) {
+      madinahState = null;
+    }
     final bool isUthmaniDownloading =
         mushafState != null &&
         (mushafState.isDownloading || mushafState.isExtracting);
     final bool isIndoPakDownloading =
         indoPakState != null &&
         (indoPakState.isDownloading || indoPakState.isExtracting);
+    final bool isHafiziDownloading =
+        hafiziState != null &&
+        (hafiziState.isDownloading || hafiziState.isExtracting);
+    final bool isMadinahDownloading =
+        madinahState != null &&
+        (madinahState.isDownloading || madinahState.isExtracting);
     final double? activeProgress = isUthmaniDownloading
         ? mushafState.downloadProgress
-        : (isIndoPakDownloading ? indoPakState.downloadProgress : null);
+        : (isIndoPakDownloading
+              ? indoPakState.downloadProgress
+              : (isHafiziDownloading
+                    ? hafiziState.downloadProgress
+                    : (isMadinahDownloading
+                          ? madinahState.downloadProgress
+                          : null)));
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
@@ -64,9 +92,18 @@ class QuranQuickActionsBar extends StatelessWidget {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) => preferred == MushafType.indopak
-                        ? const IndopakMushafScreen()
-                        : const KfgqpcV4LayoutScreen(),
+                    builder: (context) {
+                      switch (preferred) {
+                        case MushafType.indopak:
+                          return const IndopakMushafScreen();
+                        case MushafType.hafizi:
+                          return const HafiziMushafScreen();
+                        case MushafType.madinah:
+                          return const MadinahMushafScreen();
+                        case MushafType.uthmani:
+                          return const KfgqpcV4LayoutScreen();
+                      }
+                    },
                   ),
                 );
               },

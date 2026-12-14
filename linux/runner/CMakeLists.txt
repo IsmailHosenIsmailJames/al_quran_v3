@@ -22,5 +22,10 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
+if(WOFF2DEC_FOUND)
+  target_compile_definitions(${BINARY_NAME} PRIVATE HAVE_WOFF2DEC=1)
+  target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::WOFF2DEC)
+  target_link_options(${BINARY_NAME} PRIVATE "-Wl,--disable-new-dtags")
+endif()
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

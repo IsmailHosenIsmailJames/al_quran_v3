@@ -14,6 +14,7 @@ import "package:al_quran_v3/src/core/services/platform_services.dart";
 import "package:al_quran_v3/src/core/utils/navigator_key.dart";
 import "package:al_quran_v3/src/features/audio/data/models/ayahkey_management_model.dart";
 import "package:al_quran_v3/src/features/audio/data/models/recitation_info_model.dart";
+import "package:al_quran_v3/src/features/audio/data/player/adaptive_audio_downloader.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_download_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_loop_cubit.dart";
 import "package:al_quran_v3/src/features/audio/presentation/cubit/audio_sleep_timer_cubit.dart";
@@ -57,8 +58,13 @@ class AudioPlayerManager {
       connectTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 60),
       sendTimeout: const Duration(seconds: 60),
+      headers: const {
+        "User-Agent": "AlQuranApp/4.5",
+        "Connection": "keep-alive",
+      },
     ),
   );
+  static final Map<String, AdaptiveRateLimiter> _dartHostLimiters = {};
   static CancelToken? _downloadCancelToken;
   static String? lastDownloadError;
   static bool lastDownloadCancelled = false;
@@ -714,12 +720,21 @@ class AudioPlayerManager {
     }
   }
 
+  static AdaptiveRateLimiter _rateLimiterForUrl(String baseUrl) {
+    final host = Uri.tryParse(baseUrl)?.host.toLowerCase() ?? "";
+    return _dartHostLimiters.putIfAbsent(
+      host,
+      () => AdaptiveRateLimiter(policy: AdaptiveHostPolicy.forBaseUrl(baseUrl)),
+    );
+  }
+
   static Future<bool> _downloadSurahInDart({
     required SurahInfoModel surahInfoModel,
     required ReciterInfoModel reciterInfoModel,
     required AudioDownloadCubit audioDownloadCubit,
     required BackgroundDownloadService? bg,
     required bool isBulkItem,
+    AdaptiveRateLimiter? sharedLimiter,
   }) async {
     final surahName = _surahDisplayName(surahInfoModel.id);
     final reciterKey = reciterStorageKey(reciterInfoModel);
@@ -745,10 +760,18 @@ class AudioPlayerManager {
     lastDownloadError = null;
     lastDownloadCancelled = false;
 
+    bool isCancelled() =>
+        _downloadCancelToken?.isCancelled == true ||
+        (isBulkItem && _bulkDownloadCancelled);
+
     try {
       await _ensureApplicationDataPath();
+
+      final pendingAyahs = <({int ayah, String expectedPath})>[];
+      Directory? surahDir;
+
       for (int i = 1; i <= surahInfoModel.versesCount; i++) {
-        if (_downloadCancelToken?.isCancelled == true) {
+        if (isCancelled()) {
           lastDownloadCancelled = true;
           return false;
         }
@@ -764,86 +787,125 @@ class AudioPlayerManager {
         }
 
         final targetFile = File(expectedPath);
+        surahDir ??= targetFile.parent;
         final alreadyValid =
             await targetFile.exists() && (await targetFile.length()) > 0;
         if (!alreadyValid) {
-          await targetFile.parent.create(recursive: true);
-          final String url = getUrlOfAudioFromAyahKey(
-            "${surahInfoModel.id}:$i",
-            reciterInfoModel,
-          );
-          final String tempPath = "$expectedPath.tmp";
-          final tempFile = File(tempPath);
+          pendingAyahs.add((ayah: i, expectedPath: expectedPath));
+        }
+      }
 
-          try {
-            await _downloadDio.download(
-              url,
-              tempPath,
-              cancelToken: _downloadCancelToken,
-              deleteOnError: true,
-              onReceiveProgress: (count, total) {
-                if (total > 0) {
-                  final progress =
-                      (i - 1 + (count / total)) / surahInfoModel.versesCount;
-                  audioDownloadCubit.updateDownloadProgress(
-                    progress: progress,
-                    downloadedAyahs: i - 1,
-                  );
-                  if (bg != null && bg.isIosLocalNotificationSupported) {
-                    bg.showIosProgressNotification(
-                      id: BackgroundDownloadService.audioNotifId,
-                      title: "Downloading $surahName",
-                      body:
-                          "${reciterInfoModel.name} • Ayah $i/${surahInfoModel.versesCount}",
-                      progress: progress,
-                    );
-                  }
-                }
-              },
-            );
-            if (await tempFile.exists() && (await tempFile.length()) > 0) {
-              if (await targetFile.exists()) {
-                await targetFile.delete();
-              }
-              await tempFile.rename(expectedPath);
-            } else {
-              throw Exception("Empty audio response");
-            }
-          } on DioException catch (e) {
-            if (await tempFile.exists()) {
-              try {
-                await tempFile.delete();
-              } catch (_) {}
-            }
-            if (e.type == DioExceptionType.cancel) {
-              lastDownloadCancelled = true;
-              return false;
-            }
-            log("Error downloading ayah $i: $e", name: "AudioDownload");
-            lastDownloadError =
-                "Download failed. Please check your internet connection.";
-            Fluttertoast.showToast(msg: lastDownloadError!);
-            return false;
-          } catch (e) {
-            if (await tempFile.exists()) {
-              try {
-                await tempFile.delete();
-              } catch (_) {}
-            }
-            log(
-              "Unexpected error downloading ayah $i: $e",
-              name: "AudioDownload",
-            );
-            lastDownloadError = "Download failed: $e";
-            Fluttertoast.showToast(msg: lastDownloadError!);
-            return false;
-          }
+      final int initialCompleted =
+          surahInfoModel.versesCount - pendingAyahs.length;
+
+      if (pendingAyahs.isNotEmpty) {
+        if (surahDir != null && !await surahDir.exists()) {
+          await surahDir.create(recursive: true);
         }
 
-        final progress = i / surahInfoModel.versesCount;
+        final limiter =
+            sharedLimiter ?? _rateLimiterForUrl(reciterInfoModel.normalizedLink);
+        final downloader = AdaptiveAudioDownloader(limiter: limiter);
+
+        DateTime lastUiEmit = DateTime.fromMillisecondsSinceEpoch(0);
+        DateTime lastNotifEmit = DateTime.fromMillisecondsSinceEpoch(0);
+        int lastEmittedAyahs = -1;
+
+        await downloader.downloadItems<({int ayah, String expectedPath})>(
+          items: pendingAyahs,
+          totalItems: surahInfoModel.versesCount,
+          initialCompleted: initialCompleted,
+          isCancelled: isCancelled,
+          onProgress: (completedItems, progress) {
+            final now = DateTime.now();
+            if (completedItems != lastEmittedAyahs ||
+                completedItems >= surahInfoModel.versesCount ||
+                now.difference(lastUiEmit).inMilliseconds >= 100) {
+              lastUiEmit = now;
+              lastEmittedAyahs = completedItems;
+              audioDownloadCubit.updateDownloadProgress(
+                progress: progress,
+                downloadedAyahs: completedItems,
+              );
+            }
+            if (bg != null &&
+                bg.isIosLocalNotificationSupported &&
+                (completedItems >= surahInfoModel.versesCount ||
+                    now.difference(lastNotifEmit).inMilliseconds >= 250)) {
+              lastNotifEmit = now;
+              bg.showIosProgressNotification(
+                id: BackgroundDownloadService.audioNotifId,
+                title: "Downloading $surahName",
+                body:
+                    "${reciterInfoModel.name} • Ayah $completedItems/${surahInfoModel.versesCount}",
+                progress: progress,
+              );
+            }
+          },
+          downloadItem: (item, onItemProgress) async {
+            final String url = getUrlOfAudioFromAyahKey(
+              "${surahInfoModel.id}:${item.ayah}",
+              reciterInfoModel,
+            );
+            final String tempPath = "${item.expectedPath}.tmp";
+            final targetFile = File(item.expectedPath);
+            final tempFile = File(tempPath);
+
+            try {
+              await _downloadDio.download(
+                url,
+                tempPath,
+                cancelToken: _downloadCancelToken,
+                deleteOnError: true,
+                onReceiveProgress: onItemProgress,
+              );
+              if (await tempFile.exists() && (await tempFile.length()) > 0) {
+                if (await targetFile.exists()) {
+                  await targetFile.delete();
+                }
+                await tempFile.rename(item.expectedPath);
+              } else {
+                throw Exception("Empty audio response");
+              }
+            } on DioException catch (e) {
+              if (await tempFile.exists()) {
+                try {
+                  await tempFile.delete();
+                } catch (_) {}
+              }
+              if (e.type == DioExceptionType.cancel || isCancelled()) {
+                throw const DownloadCancelledAudioException();
+              }
+              final statusCode = e.response?.statusCode;
+              if (statusCode == 429 ||
+                  statusCode == 503 ||
+                  statusCode == 403) {
+                final retryAfter = AdaptiveAudioDownloader.parseRetryAfter(
+                  e.response?.headers.value("retry-after"),
+                );
+                throw RateLimitedAudioException(
+                  statusCode: statusCode,
+                  retryAfter: retryAfter,
+                );
+              }
+              if (statusCode == 404 || statusCode == 410) {
+                throw NonRetryableAudioException(e);
+              }
+              rethrow;
+            } catch (_) {
+              if (await tempFile.exists()) {
+                try {
+                  await tempFile.delete();
+                } catch (_) {}
+              }
+              rethrow;
+            }
+          },
+        );
+      } else {
         audioDownloadCubit.updateDownloadProgress(
-          progress: progress,
-          downloadedAyahs: i,
+          progress: 1.0,
+          downloadedAyahs: surahInfoModel.versesCount,
         );
       }
 
@@ -857,6 +919,29 @@ class AudioPlayerManager {
         );
       }
       return true;
+    } on DownloadCancelledAudioException {
+      lastDownloadCancelled = true;
+      return false;
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) {
+        lastDownloadCancelled = true;
+        return false;
+      }
+      log("Error downloading surah ${surahInfoModel.id}: $e", name: "AudioDownload");
+      lastDownloadError =
+          "Download failed. Please check your internet connection.";
+      Fluttertoast.showToast(msg: lastDownloadError!);
+      return false;
+    } catch (e) {
+      log(
+        "Unexpected error downloading surah ${surahInfoModel.id}: $e",
+        name: "AudioDownload",
+      );
+      lastDownloadError = e is RateLimitedAudioException
+          ? "Server rate limit reached. Please try again in a moment."
+          : "Download failed. Please check your internet connection.";
+      Fluttertoast.showToast(msg: lastDownloadError!);
+      return false;
     } finally {
       if (!isBulkItem) {
         if (lastDownloadCancelled || lastDownloadError != null) {
@@ -911,6 +996,7 @@ class AudioPlayerManager {
     int failed = 0;
     bool cancelled = false;
     final reciterKey = reciterStorageKey(reciterInfoModel);
+    final sharedLimiter = _rateLimiterForUrl(reciterInfoModel.normalizedLink);
     await bg?.ensureNotificationPermission();
 
     try {
@@ -950,6 +1036,7 @@ class AudioPlayerManager {
           audioDownloadCubit: audioDownloadCubit,
           bg: bg,
           isBulkItem: true,
+          sharedLimiter: sharedLimiter,
         );
         final afterStats = await getSurahStorageStats(reciterInfoModel, surah);
         onSurahFinished?.call(

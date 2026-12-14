@@ -4,25 +4,38 @@ import "dart:io";
 
 import "package:al_quran_v3/l10n/app_localizations.dart";
 import "package:al_quran_v3/src/core/localization/language_cubit.dart";
+import "package:al_quran_v3/src/core/services/background_download_service.dart";
 import "package:al_quran_v3/src/core/theme/controller/theme_cubit.dart";
 import "package:al_quran_v3/src/core/theme/functions/theme_functions.dart";
+import "package:al_quran_v3/src/features/mushaf/data/datasources/hafizi_mushaf_datasource.dart";
 import "package:al_quran_v3/src/features/mushaf/data/datasources/indopak_mushaf_datasource.dart";
+import "package:al_quran_v3/src/features/mushaf/data/datasources/madinah_mushaf_datasource.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/models/image_mushaf_config.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/repositories/i_mushaf_repository.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/utils/hafizi_mushaf_metadata.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/indopak_mushaf_metadata.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/hafizi_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/madinah_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_download_view.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_app_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_bottom_bar.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_vertical_scroll_helper.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_cubit.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/auto_scroll/auto_scroll_floating_hud.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:path/path.dart" as p;
+import "package:scrollable_positioned_list/scrollable_positioned_list.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
 // Minimal 1x1 transparent PNG bytes (decoded cleanly by Flutter's image codec).
@@ -84,6 +97,56 @@ class _FakeIndoPakDataSource extends IndoPakMushafDataSource {
   }
 }
 
+class _FakeHafiziDataSource extends HafiziMushafDataSource {
+  String fakeBasePath = "/fake/path/mushaf_hafizi";
+  int savedLastPage = 1;
+  bool downloaded = false;
+
+  @override
+  Future<String> getBasePath() async => fakeBasePath;
+
+  @override
+  Future<bool> isMushafDownloaded() async => downloaded;
+
+  @override
+  Future<int> getLastReadPage() async => savedLastPage;
+
+  @override
+  Future<void> saveLastReadPage(int page) async {
+    savedLastPage = page.clamp(1, HafiziMushafMetadata.totalPages);
+  }
+
+  @override
+  Future<void> deleteAllData() async {
+    downloaded = false;
+  }
+}
+
+class _FakeMadinahDataSource extends MadinahMushafDataSource {
+  String fakeBasePath = "/fake/path/mushaf_madinah";
+  int savedLastPage = 1;
+  bool downloaded = false;
+
+  @override
+  Future<String> getBasePath() async => fakeBasePath;
+
+  @override
+  Future<bool> isMushafDownloaded() async => downloaded;
+
+  @override
+  Future<int> getLastReadPage() async => savedLastPage;
+
+  @override
+  Future<void> saveLastReadPage(int page) async {
+    savedLastPage = page.clamp(1, MadinahMushafDataSource.totalPages);
+  }
+
+  @override
+  Future<void> deleteAllData() async {
+    downloaded = false;
+  }
+}
+
 class _FakeUthmaniRepository implements IMushafRepository {
   bool downloaded = false;
   int lastPage = 1;
@@ -118,6 +181,57 @@ class _FakeUthmaniRepository implements IMushafRepository {
 
   @override
   Future<String> getMushafBasePath() async => "/fake/path/mushaf";
+}
+
+class _FakeImageMushafBgService extends BackgroundDownloadService {
+  final StreamController<MushafDownloadSnapshot> controller =
+      StreamController<MushafDownloadSnapshot>.broadcast();
+  Map<String, MushafDownloadSnapshot> mushafSnapshots = {};
+  String? startedMushafId;
+  String? startedZipPath;
+  String? cancelledMushafId;
+
+  @override
+  bool get isNativeAndroidSupported => true;
+
+  @override
+  bool get isIosLocalNotificationSupported => false;
+
+  @override
+  Stream<MushafDownloadSnapshot> get mushafEvents => controller.stream;
+
+  @override
+  Future<void> ensureNotificationPermission() async {}
+
+  @override
+  Future<DownloadSnapshot> getSnapshot() async =>
+      DownloadSnapshot(mushafs: mushafSnapshots);
+
+  @override
+  Future<void> startMushafDownload({
+    String mushafId = "uthmani",
+    String? title,
+    String? resultTitle,
+    String? resultBody,
+    required String primaryUrl,
+    required String fallbackUrl,
+    required String zipFilePath,
+    required String baseDirPath,
+    required String readyMarkerFile,
+  }) async {
+    startedMushafId = mushafId;
+    startedZipPath = zipFilePath;
+  }
+
+  @override
+  Future<void> cancelMushafDownload({String mushafId = "uthmani"}) async {
+    cancelledMushafId = mushafId;
+  }
+
+  @override
+  void dispose() {
+    controller.close();
+  }
 }
 
 MushafCubit _createUthmaniCubit(_FakeUthmaniRepository repo) {
@@ -346,11 +460,93 @@ void main() {
 
       await cubit.close();
     });
+
+    test(
+      "syncs live foreground download progress, completion, and isolates events by mushafId",
+      () async {
+        final bg = _FakeImageMushafBgService()
+          ..mushafSnapshots = {
+            "indopak": const MushafDownloadSnapshot(
+              mushafId: "indopak",
+              status: "downloading",
+              progress: 0.42,
+              message: "Downloading 18.0 / 43.0 MB",
+            ),
+          };
+        final ds = _FakeIndoPakDataSource();
+        final cubit = IndoPakMushafCubit(
+          dataSource: ds,
+          backgroundDownloadService: bg,
+        );
+
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isDownloading, isTrue);
+        expect(cubit.state.downloadProgress, closeTo(0.42, 0.001));
+
+        // Events for another Mushaf (e.g., uthmani) must be ignored
+        bg.controller.add(
+          const MushafDownloadSnapshot(
+            mushafId: "uthmani",
+            status: "failed",
+            progress: 0.0,
+            error: "unrelated error",
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isDownloading, isTrue);
+        expect(cubit.state.hasError, isFalse);
+
+        // Extraction event for indopak
+        bg.controller.add(
+          const MushafDownloadSnapshot(
+            mushafId: "indopak",
+            status: "extracting",
+            progress: 0.78,
+            message: "Extracting Data...",
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isExtracting, isTrue);
+        expect(cubit.state.downloadProgress, closeTo(0.78, 0.001));
+
+        // Completion event for indopak
+        ds.downloaded = true;
+        bg.controller.add(
+          const MushafDownloadSnapshot(
+            mushafId: "indopak",
+            status: "completed",
+            progress: 1.0,
+            message: "Done",
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(cubit.state.isDownloading, isFalse);
+        expect(cubit.state.isExtracting, isFalse);
+        expect(cubit.state.dataReady, isTrue);
+
+        // Cancel routes the exact mushafId
+        cubit.cancelDownload();
+        expect(bg.cancelledMushafId, equals("indopak"));
+
+        // Different Mushaf IDs get distinct iOS notification IDs
+        expect(
+          bg.iosProgressNotifIdFor("indopak"),
+          isNot(equals(bg.iosProgressNotifIdFor("uthmani"))),
+        );
+        expect(
+          bg.iosProgressNotifIdFor("warsh"),
+          isNot(equals(bg.iosProgressNotifIdFor("indopak"))),
+        );
+
+        await cubit.close();
+        bg.dispose();
+      },
+    );
   });
 
-  group("MushafDownloadView 2-Mushaf List Tests", () {
+  group("MushafDownloadView 4-Mushaf List Tests", () {
     testWidgets(
-      "renders both 15-Line Uthmani and 13-Line Indo-Pak cards with previews, features, and download/open actions",
+      "renders 4 compact Mushaf cards without feature chips or Offline Ready badges",
       (tester) async {
         tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1.0;
@@ -365,6 +561,10 @@ void main() {
         final uthmaniCubit = _createUthmaniCubit(uthmaniRepo);
         final indoPakDs = _FakeIndoPakDataSource();
         final indoPakCubit = IndoPakMushafCubit(dataSource: indoPakDs);
+        final hafiziDs = _FakeHafiziDataSource();
+        final hafiziCubit = HafiziMushafCubit(dataSource: hafiziDs);
+        final madinahDs = _FakeMadinahDataSource();
+        final madinahCubit = MadinahMushafCubit(dataSource: madinahDs);
 
         await tester.pumpWidget(
           MultiBlocProvider(
@@ -373,6 +573,8 @@ void main() {
               BlocProvider.value(value: languageCubit),
               BlocProvider.value(value: uthmaniCubit),
               BlocProvider.value(value: indoPakCubit),
+              BlocProvider.value(value: hafiziCubit),
+              BlocProvider.value(value: madinahCubit),
             ],
             child: const MaterialApp(
               localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -386,23 +588,39 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
 
         expect(tester.takeException(), isNull);
-        expect(find.text("KFGQPC V4"), findsOneWidget);
+        expect(find.text("Madani Mushaf Layout"), findsOneWidget);
         expect(find.text("~49 MB"), findsOneWidget);
-        expect(find.text("13-Line Taj Company"), findsOneWidget);
-        expect(find.text("847 Pages"), findsOneWidget);
-        expect(find.text("~43 MB"), findsOneWidget);
+        expect(find.text("Madinah Mushaf"), findsOneWidget);
+        expect(find.text("604 Pages • King Fahd Classic"), findsOneWidget);
+        expect(find.text("~115 MB"), findsOneWidget);
+        expect(find.text("Indopak 13 Line"), findsOneWidget);
+        expect(find.text("847 Pages • Taj Company"), findsOneWidget);
+        expect(find.text("~42 MB"), findsOneWidget);
+        expect(find.text("Indopak 15 Line"), findsOneWidget);
+        expect(find.text("610 Pages • Hafizi"), findsOneWidget);
+        expect(find.text("~60 MB"), findsOneWidget);
+        // Feature chips removed for compact layout
+        expect(find.text("KFGQPC V4"), findsNothing);
+        expect(find.text("Word Audio"), findsNothing);
 
-        // Now mark both downloaded and verify Open buttons appear
+        // Now mark all four downloaded and verify Open buttons appear without Offline Ready
         uthmaniRepo.downloaded = true;
         indoPakDs.downloaded = true;
+        hafiziDs.downloaded = true;
+        madinahDs.downloaded = true;
         await uthmaniCubit.checkStatus();
         await indoPakCubit.checkStatus();
+        await hafiziCubit.checkStatus();
+        await madinahCubit.checkStatus();
         await tester.pump();
 
-        expect(find.text("Open"), findsNWidgets(2));
+        expect(find.text("Open"), findsNWidgets(4));
+        expect(find.text("Offline Ready"), findsNothing);
 
         await uthmaniCubit.close();
         await indoPakCubit.close();
+        await hafiziCubit.close();
+        await madinahCubit.close();
         await languageCubit.close();
         await themeCubit.close();
       },
@@ -509,6 +727,135 @@ void main() {
         await themeCubit.close();
       },
     );
+
+    testWidgets(
+      "IndopakMushafScreen defaults to vertical scroll, syncs pages on drag, switches to horizontal, and drives Auto-Scroll",
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final tempDir = Directory.systemTemp.createTempSync(
+          "indopak_vertical_test_",
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+        final pagesDir = Directory(p.join(tempDir.path, "pages"))
+          ..createSync(recursive: true);
+        for (int pNum = 1; pNum <= 8; pNum++) {
+          final padded = pNum.toString().padLeft(3, "0");
+          File(
+            p.join(pagesDir.path, "$padded.webp"),
+          ).writeAsBytesSync(_kSampleImageBytes);
+        }
+        File(
+          p.join(tempDir.path, IndoPakMushafDataSource.readyMarkerFile),
+        ).writeAsStringSync("ok");
+
+        SharedPreferences.setMockInitialValues({});
+        await ThemeFunctions.initThemeFunction();
+        final themeCubit = ThemeCubit();
+        final languageCubit = LanguageCubit(null);
+        final autoScrollCubit = AutoScrollCubit();
+        final indoPakDs = _FakeIndoPakDataSource()
+          ..fakeBasePath = tempDir.path
+          ..downloaded = true
+          ..savedLastPage = 1;
+        final indoPakCubit = IndoPakMushafCubit(dataSource: indoPakDs);
+        await indoPakCubit.checkStatus(initialPage: 1);
+
+        expect(MushafScrollModePreference.isVertical(), isTrue);
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+              BlocProvider.value(value: indoPakCubit),
+              BlocProvider.value(value: autoScrollCubit),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: IndopakMushafScreen(initialPage: 1),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Vertical ScrollablePositionedList is active by default (no PageView or MushafBottomBar)
+        expect(find.byType(ScrollablePositionedList), findsOneWidget);
+        expect(find.byType(PageView), findsNothing);
+        expect(find.byType(MushafBottomBar), findsNothing);
+        expect(find.byType(AutoScrollFloatingHud), findsOneWidget);
+        expect(find.text("Juz 1 • Page 1/847"), findsOneWidget);
+
+        // Activate Auto-Scroll from floating FAB
+        await tester.tap(find.byIcon(Icons.keyboard_double_arrow_down_rounded));
+        await tester.pump();
+        expect(autoScrollCubit.state.isActive, isTrue);
+        expect(autoScrollCubit.state.isPlaying, isTrue);
+        expect(find.text("Auto-Scroll"), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AutoScrollFloatingHud),
+            matching: find.text("Page 1"),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text("Active"), findsOneWidget);
+
+        // Let Auto-Scroll advance downward through pages
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // Manual user drag pauses Auto-Scroll via pauseByTouch() and updates active page
+        await tester.drag(
+          find.byType(ScrollablePositionedList),
+          const Offset(0, -500),
+        );
+        await tester.pump();
+        await tester.drag(
+          find.byType(ScrollablePositionedList),
+          const Offset(0, -500),
+        );
+        await tester.pumpAndSettle();
+
+        expect(autoScrollCubit.state.isActive, isTrue);
+        expect(autoScrollCubit.state.isPlaying, isFalse);
+        expect(autoScrollCubit.state.isPausedByTouch, isTrue);
+        expect(find.text("Paused"), findsOneWidget);
+        expect(indoPakDs.savedLastPage, greaterThan(1));
+
+        // Dismiss Auto-Scroll HUD cleanly
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pump();
+        expect(autoScrollCubit.state.isActive, isFalse);
+
+        // Switch from Vertical Scroll to Horizontal Pages via MushafAppBar menu
+        await tester.tap(find.byIcon(FluentIcons.book_open_24_filled));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Horizontal Pages"));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PageView), findsOneWidget);
+        expect(find.byType(MushafBottomBar), findsOneWidget);
+        expect(find.byType(Slider), findsNothing);
+        expect(find.byType(ScrollablePositionedList), findsNothing);
+        expect(find.byType(AutoScrollFloatingHud), findsNothing);
+
+        await indoPakCubit.close();
+        await autoScrollCubit.close();
+        await languageCubit.close();
+        await themeCubit.close();
+      },
+    );
   });
 
   group("Indo-Pak Shared Widget Tests", () {
@@ -562,7 +909,7 @@ void main() {
     );
 
     testWidgets(
-      "MushafBottomBar supports 847 total pages without overflow at 360px",
+      "MushafBottomBar supports 847 total pages cleanly without linear slider or overflow at 360px",
       (tester) async {
         tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1.0;
@@ -573,7 +920,7 @@ void main() {
         await ThemeFunctions.initThemeFunction();
         final themeCubit = ThemeCubit();
         final languageCubit = LanguageCubit(null);
-        final committed = <int>[];
+        int prevCalls = 0;
 
         await tester.pumpWidget(
           MultiBlocProvider(
@@ -590,9 +937,9 @@ void main() {
                   currentPage: 847,
                   totalPages: 847,
                   isUiVisible: true,
-                  onPageChanged: committed.add,
+                  onPageChanged: (_) {},
                   onNextPage: () {},
-                  onPrevPage: () {},
+                  onPrevPage: () => prevCalls++,
                   onJumpPressed: () {},
                 ),
               ),
@@ -603,9 +950,208 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text("Page 847"), findsOneWidget);
-        final Slider slider = tester.widget(find.byType(Slider));
-        expect(slider.max, equals(847.0));
+        expect(find.byType(Slider), findsNothing);
 
+        await tester.tap(find.text("Previous"));
+        expect(prevCalls, equals(1));
+
+        await languageCubit.close();
+        await themeCubit.close();
+      },
+    );
+  });
+
+  group("HafiziMushafMetadata & HafiziMushafScreen Tests", () {
+    test("has valid 610 pages, 30 Juzs, and 114 monotonic Surah start pages", () {
+      expect(HafiziMushafMetadata.totalPages, equals(610));
+      expect(HafiziMushafMetadata.juzStartPages.length, equals(30));
+      expect(HafiziMushafMetadata.surahStartPages.length, equals(114));
+
+      for (int i = 0; i < HafiziMushafMetadata.juzStartPages.length; i++) {
+        final page = HafiziMushafMetadata.juzStartPages[i];
+        expect(page, greaterThanOrEqualTo(1));
+        expect(page, lessThanOrEqualTo(610));
+        if (i > 0) {
+          expect(page, greaterThan(HafiziMushafMetadata.juzStartPages[i - 1]));
+        }
+      }
+
+      for (int i = 0; i < HafiziMushafMetadata.surahStartPages.length; i++) {
+        final page = HafiziMushafMetadata.surahStartPages[i];
+        expect(page, greaterThanOrEqualTo(1));
+        expect(page, lessThanOrEqualTo(610));
+        if (i > 0) {
+          expect(
+            page,
+            greaterThanOrEqualTo(HafiziMushafMetadata.surahStartPages[i - 1]),
+          );
+        }
+      }
+
+      expect(HafiziMushafMetadata.getSurahStartPage(1), equals(1));
+      expect(HafiziMushafMetadata.getSurahStartPage(2), equals(2));
+      expect(HafiziMushafMetadata.getSurahStartPage(18), equals(293));
+      expect(HafiziMushafMetadata.getSurahStartPage(78), equals(586));
+      expect(HafiziMushafMetadata.getSurahStartPage(114), equals(610));
+      expect(HafiziMushafMetadata.getJuzForPage(1), equals(1));
+      expect(HafiziMushafMetadata.getJuzForPage(586), equals(30));
+      expect(HafiziMushafMetadata.getJuzForPage(610), equals(30));
+
+      expect(
+        MushafPageHelper.totalPagesFor(MushafType.hafizi),
+        equals(610),
+      );
+      expect(
+        MushafPageHelper.getPageForAyahKey("78:1", MushafType.hafizi),
+        equals(586),
+      );
+    });
+
+    testWidgets(
+      "HafiziMushafScreen opens at requested page with edge-to-edge mobile width",
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final tempDir = Directory.systemTemp.createTempSync("hafizi_test_");
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+        final pagesDir = Directory(p.join(tempDir.path, "pages"))
+          ..createSync(recursive: true);
+        for (int pNum in [1, 2, 610]) {
+          File(
+            p.join(pagesDir.path, "${pNum.toString().padLeft(3, '0')}.webp"),
+          ).writeAsBytesSync(_kSampleImageBytes);
+        }
+        File(p.join(tempDir.path, ".hafizi_ready")).writeAsStringSync("ok");
+
+        SharedPreferences.setMockInitialValues({});
+        await ThemeFunctions.initThemeFunction();
+        final themeCubit = ThemeCubit();
+        final languageCubit = LanguageCubit(null);
+        final hafiziDs = _FakeHafiziDataSource()
+          ..fakeBasePath = tempDir.path
+          ..downloaded = true
+          ..savedLastPage = 1;
+        final hafiziCubit = HafiziMushafCubit(dataSource: hafiziDs);
+        await hafiziCubit.checkStatus(initialPage: 1);
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+              BlocProvider.value(value: hafiziCubit),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: HafiziMushafScreen(initialPage: 1),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text("Juz 1 • Page 1/610"), findsOneWidget);
+        expect(find.byType(ScrollablePositionedList), findsOneWidget);
+
+        await hafiziCubit.close();
+        await languageCubit.close();
+        await themeCubit.close();
+      },
+    );
+  });
+
+  group("MadinahMushafScreen & 604-page Color Mushaf Tests", () {
+    test("MushafPageHelper maps Madinah 604 pages 1:1 with Uthmani", () {
+      expect(ImageMushafConfig.madinahColor.preserveOriginalColors, isTrue);
+      expect(ImageMushafConfig.forType(MushafType.madinah), ImageMushafConfig.madinahColor);
+      expect(MushafPageHelper.totalPagesFor(MushafType.madinah), equals(604));
+      expect(
+        MushafPageHelper.getPageForAyahKey("78:1", MushafType.madinah),
+        equals(582),
+      );
+      expect(
+        MushafPageHelper.convertPageBetweenTypes(
+          123,
+          from: MushafType.uthmani,
+          to: MushafType.madinah,
+        ),
+        equals(123),
+      );
+      expect(
+        MushafPageHelper.convertPageBetweenTypes(
+          456,
+          from: MushafType.madinah,
+          to: MushafType.uthmani,
+        ),
+        equals(456),
+      );
+    });
+
+    testWidgets(
+      "MadinahMushafScreen opens at requested page preserving light colors",
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final tempDir = Directory.systemTemp.createTempSync("madinah_test_");
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+        final pagesDir = Directory(p.join(tempDir.path, "pages"))
+          ..createSync(recursive: true);
+        for (int pNum in [1, 2, 604]) {
+          File(
+            p.join(pagesDir.path, "${pNum.toString().padLeft(3, '0')}.webp"),
+          ).writeAsBytesSync(_kSampleImageBytes);
+        }
+        File(p.join(tempDir.path, ".madinah_ready")).writeAsStringSync("ok");
+
+        SharedPreferences.setMockInitialValues({});
+        await ThemeFunctions.initThemeFunction();
+        final themeCubit = ThemeCubit();
+        final languageCubit = LanguageCubit(null);
+        final madinahDs = _FakeMadinahDataSource()
+          ..fakeBasePath = tempDir.path
+          ..downloaded = true
+          ..savedLastPage = 1;
+        final madinahCubit = MadinahMushafCubit(dataSource: madinahDs);
+        await madinahCubit.checkStatus(initialPage: 1);
+
+        await tester.pumpWidget(
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: themeCubit),
+              BlocProvider.value(value: languageCubit),
+              BlocProvider.value(value: madinahCubit),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: Locale("en"),
+              home: MadinahMushafScreen(initialPage: 1),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text("Juz 1 • Page 1/604"), findsOneWidget);
+        expect(find.byType(ScrollablePositionedList), findsOneWidget);
+
+        // In default light mode, colorFilter is null so original colors remain intact.
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
+        expect(scaffold.backgroundColor, equals(Colors.white));
+
+        await madinahCubit.close();
         await languageCubit.close();
         await themeCubit.close();
       },

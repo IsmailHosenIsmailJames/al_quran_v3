@@ -248,12 +248,125 @@ class _QuickAccessWidgetState extends State<QuickAccessWidget> {
                   );
 
                   if (_selectedFilterTab == 1) {
-                    final selectedIds = quickAccessList
-                        .map((e) => e.surahNumber)
-                        .toSet();
-                    surahs = surahs
-                        .where((s) => selectedIds.contains(s.id))
-                        .toList();
+                    final surahById = <int, SurahInfoModel>{
+                      for (final s in surahs) s.id: s,
+                    };
+                    final orderedSelected = <SurahInfoModel>[];
+                    for (final qa in quickAccessList) {
+                      final match = surahById[qa.surahNumber];
+                      if (match != null) {
+                        orderedSelected.add(match);
+                      }
+                    }
+
+                    final bool canReorder =
+                        query.isEmpty && orderedSelected.length > 1;
+                    if (canReorder) {
+                      return Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.drag_indicator_rounded,
+                                  size: 15,
+                                  color: themeState.primary,
+                                ),
+                                const Gap(6),
+                                Expanded(
+                                  child: Text(
+                                    "Drag handle or use arrows to reorder your shortcuts",
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: isDark
+                                          ? Colors.grey.shade400
+                                          : Colors.grey.shade600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: ReorderableListView.builder(
+                              buildDefaultDragHandles: false,
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                2,
+                                16,
+                                20,
+                              ),
+                              itemCount: orderedSelected.length,
+                              onReorderItem: (oldIndex, newIndex) {
+                                context
+                                    .read<QuickAccessCubit>()
+                                    .reorderQuickAccess(oldIndex, newIndex);
+                              },
+                              itemBuilder: (context, index) {
+                                final surah = orderedSelected[index];
+                                final matchedAccess = quickAccessList
+                                    .firstOrNullWhere(
+                                      (e) => e.surahNumber == surah.id,
+                                    );
+                                return Padding(
+                                  key: ValueKey<int>(surah.id),
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _QuickAccessSurahCard(
+                                    surah: surah,
+                                    matchedAccess: matchedAccess,
+                                    isSelected: true,
+                                    themeState: themeState,
+                                    isDark: isDark,
+                                    l10n: l10n,
+                                    reorderIndex: index,
+                                    totalSelectedCount: orderedSelected.length,
+                                    onMoveUp: index > 0
+                                        ? () => context
+                                              .read<QuickAccessCubit>()
+                                              .reorderQuickAccess(
+                                                index,
+                                                index - 1,
+                                              )
+                                        : null,
+                                    onMoveDown: index < orderedSelected.length - 1
+                                        ? () => context
+                                              .read<QuickAccessCubit>()
+                                              .reorderQuickAccess(
+                                                index,
+                                                index + 1,
+                                              )
+                                        : null,
+                                    onToggle: () {
+                                      if (matchedAccess != null) {
+                                        context
+                                            .read<QuickAccessCubit>()
+                                            .removeQuickAccess(matchedAccess);
+                                      }
+                                    },
+                                    onUpdateAyah: (newAyah) {
+                                      context
+                                          .read<QuickAccessCubit>()
+                                          .updateQuickAccess(
+                                            QuickAccessModel(
+                                              surahNumber: surah.id,
+                                              scrollIndex: newAyah,
+                                              createdAt:
+                                                  matchedAccess?.createdAt ??
+                                                  DateTime.now(),
+                                            ),
+                                          );
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    surahs = orderedSelected;
                   }
 
                   if (surahs.isEmpty) {
@@ -403,6 +516,10 @@ class _QuickAccessSurahCard extends StatelessWidget {
   final AppLocalizations l10n;
   final VoidCallback onToggle;
   final ValueChanged<int> onUpdateAyah;
+  final int? reorderIndex;
+  final int? totalSelectedCount;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
 
   const _QuickAccessSurahCard({
     required this.surah,
@@ -413,6 +530,10 @@ class _QuickAccessSurahCard extends StatelessWidget {
     required this.l10n,
     required this.onToggle,
     required this.onUpdateAyah,
+    this.reorderIndex,
+    this.totalSelectedCount,
+    this.onMoveUp,
+    this.onMoveDown,
   });
 
   @override
@@ -458,9 +579,24 @@ class _QuickAccessSurahCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top Row: Checkmark, Number Badge, Title, Calligraphy
+                // Top Row: Drag handle (if reordering), Checkmark, Number Badge, Title, Calligraphy
                 Row(
                   children: [
+                    if (reorderIndex != null) ...[
+                      ReorderableDragStartListener(
+                        index: reorderIndex!,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(
+                            Icons.drag_indicator_rounded,
+                            size: 20,
+                            color: isDark
+                                ? Colors.grey.shade400
+                                : Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                    ],
                     // Selection indicator
                     Container(
                       width: 22,
@@ -541,6 +677,47 @@ class _QuickAccessSurahCard extends StatelessWidget {
                                   : Colors.grey.shade800),
                       ),
                     ),
+                    if (reorderIndex != null &&
+                        (totalSelectedCount ?? 0) > 1) ...[
+                      const Gap(4),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            onTap: onMoveUp,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.keyboard_arrow_up_rounded,
+                                size: 18,
+                                color: onMoveUp != null
+                                    ? themeState.primary
+                                    : (isDark
+                                          ? Colors.grey.shade700
+                                          : Colors.grey.shade300),
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: onMoveDown,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: onMoveDown != null
+                                    ? themeState.primary
+                                    : (isDark
+                                          ? Colors.grey.shade700
+                                          : Colors.grey.shade300),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
 

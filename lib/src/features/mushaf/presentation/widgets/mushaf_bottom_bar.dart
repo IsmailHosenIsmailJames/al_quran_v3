@@ -33,8 +33,6 @@ class MushafBottomBar extends StatefulWidget {
 }
 
 class _MushafBottomBarState extends State<MushafBottomBar> {
-  int? _draggingPage;
-
   String _localizedOrAscii(BuildContext context, int value) {
     try {
       return localizedNumber(context, value);
@@ -44,117 +42,54 @@ class _MushafBottomBarState extends State<MushafBottomBar> {
   }
 
   @override
-  void didUpdateWidget(covariant MushafBottomBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentPage != widget.currentPage) {
-      _draggingPage = null;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
     final themeState = context.watch<ThemeCubit>().state;
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final l10n = AppLocalizations.of(context);
-    final int displayedPage = (_draggingPage ?? widget.currentPage).clamp(
-      1,
-      widget.totalPages,
-    );
+    final int displayedPage = widget.currentPage.clamp(1, widget.totalPages);
+    final bool isDesktop = MediaQuery.sizeOf(context).width >= 760;
 
     return AnimatedCrossFade(
-      firstChild: Container(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-        decoration: BoxDecoration(
-          color: (isDark ? const Color(0xFF1A1A1A) : Colors.white).withValues(
-            alpha: 0.95,
+      firstChild: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: isDesktop ? 760 : double.infinity,
           ),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-          border: Border(
-            top: BorderSide(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.grey.shade200,
-            ),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 10,
-              offset: const Offset(0, -2),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // RTL Slider scrubber matching Arabic Mushaf page turn direction
-              Row(
-                children: [
-                  Text(
-                    _localizedOrAscii(context, widget.totalPages),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+          child: Container(
+            margin: isDesktop
+                ? const EdgeInsets.fromLTRB(20, 0, 20, 10)
+                : EdgeInsets.zero,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: BoxDecoration(
+              color: (isDark ? const Color(0xFF1A1A1A) : Colors.white)
+                  .withValues(alpha: 0.95),
+              borderRadius: isDesktop
+                  ? BorderRadius.circular(16)
+                  : const BorderRadius.vertical(top: Radius.circular(16)),
+              border: isDesktop
+                  ? Border.all(
                       color: isDark
-                          ? Colors.grey.shade500
-                          : Colors.grey.shade600,
-                    ),
-                  ),
-                  Expanded(
-                    child: Directionality(
-                      textDirection: TextDirection.rtl,
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          activeTrackColor: themeState.primary,
-                          inactiveTrackColor: themeState.primary.withValues(
-                            alpha: isDark ? 0.2 : 0.15,
-                          ),
-                          thumbColor: themeState.primary,
-                          overlayColor: themeState.primary.withValues(
-                            alpha: 0.1,
-                          ),
-                          trackHeight: 3.5,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 7,
-                          ),
-                        ),
-                        child: Slider(
-                          value: displayedPage.toDouble(),
-                          min: 1.0,
-                          max: widget.totalPages.toDouble(),
-                          onChanged: (val) {
-                            setState(() {
-                              _draggingPage = val.round();
-                            });
-                          },
-                          onChangeEnd: (val) {
-                            final target = val.round();
-                            setState(() {
-                              _draggingPage = null;
-                            });
-                            widget.onPageChanged(target);
-                          },
-                        ),
+                          ? Colors.white.withValues(alpha: 0.09)
+                          : Colors.grey.shade200,
+                    )
+                  : Border(
+                      top: BorderSide(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.grey.shade200,
                       ),
                     ),
-                  ),
-                  Text(
-                    _localizedOrAscii(context, 1),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: isDark
-                          ? Colors.grey.shade500
-                          : Colors.grey.shade600,
-                    ),
-                  ),
-                ],
-              ),
-              const Gap(4),
-              // Action buttons row
-              Row(
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDesktop ? 0.1 : 0.06),
+                  blurRadius: isDesktop ? 14 : 10,
+                  offset: Offset(0, isDesktop ? 3 : -2),
+                ),
+              ],
+            ),
+            child: SafeArea(
+              top: false,
+              child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   // Next Page in Arabic Mushaf (turns to higher page number)
@@ -278,7 +213,7 @@ class _MushafBottomBarState extends State<MushafBottomBar> {
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),

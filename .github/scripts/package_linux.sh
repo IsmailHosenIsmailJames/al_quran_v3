@@ -88,7 +88,7 @@ Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
 Maintainer: ${MAINTAINER}
 Homepage: ${HOMEPAGE}
-Depends: libgtk-3-0, libglib2.0-0, liblzma5, libstdc++6, libsecret-1-0, libmpv2 | libmpv1
+Depends: libgtk-3-0, libglib2.0-0, liblzma5, libstdc++6, libsecret-1-0, libwoff1, libmpv2 | libmpv1
 Description: ${DISPLAY_NAME}
  A Flutter application for reading the Holy Quran, tracking prayer times,
  and managing Islamic practices.

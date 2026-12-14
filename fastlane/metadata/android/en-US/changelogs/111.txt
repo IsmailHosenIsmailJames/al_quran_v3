@@ -1,0 +1,5 @@
+- Default vertical continuous scroll in both Indo-Pak (13-Line) and Madani (15-Line) Mushaf readers with Auto-Scroll controls and horizontal toggle
+- Cleaner distraction-free Mushaf reading space (removed bottom bar in vertical mode and slider in horizontal mode)
+- Foreground/background download support for Indo-Pak Mushaf
+- 7-Day Sunnah Khatam & 7-Manzil schedule with custom >=3-day duration planner
+- Fixed Quick Access edit/delete sync reset and added shortcut reordering

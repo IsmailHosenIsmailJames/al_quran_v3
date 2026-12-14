@@ -67,3 +67,9 @@ macos/Runner/GoogleService-Info.plist
 
 # FVM Version Cache
 .fvm/
+
+# Local tooling, assets cache, and non-source workspaces
+.wrangler/
+Passports/
+al_quran_mushaf/
+quran-juz-pdfs/

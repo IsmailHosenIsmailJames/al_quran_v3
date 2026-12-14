@@ -59,3 +59,4 @@ parts:
     stage-packages:
       - libmpv2
       - libsecret-1-0
+      - libwoff1

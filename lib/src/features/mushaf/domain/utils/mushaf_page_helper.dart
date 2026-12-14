@@ -4,6 +4,7 @@ import "package:al_quran_v3/src/core/resources/quran_resources/meta/meta_data_su
 import "package:al_quran_v3/src/core/resources/quran_resources/quran_pages_info.dart";
 import "package:al_quran_v3/src/core/utils/basic_functions.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
+import "package:al_quran_v3/src/features/mushaf/domain/utils/hafizi_mushaf_metadata.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/indopak_mushaf_metadata.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 
@@ -261,47 +262,82 @@ class MushafPageHelper {
     return result;
   }
 
-  /// Total pages for the given [type] (604 for Uthmani, 847 for Indo-Pak).
+  /// Total pages for the given [type] (604 Uthmani/Madinah, 847 Indo-Pak, 610 Hafizi).
   static int totalPagesFor(MushafType type) {
-    return type == MushafType.indopak
-        ? IndopakMushafMetadata.totalPages
-        : totalPages;
+    switch (type) {
+      case MushafType.indopak:
+        return IndopakMushafMetadata.totalPages;
+      case MushafType.hafizi:
+        return HafiziMushafMetadata.totalPages;
+      case MushafType.madinah:
+      case MushafType.uthmani:
+        return totalPages;
+    }
   }
 
   /// Juz number (1..30) for [page] in the given [type].
   static int getJuzForPageFor(int page, MushafType type) {
-    return type == MushafType.indopak
-        ? IndopakMushafMetadata.getJuzForPage(page)
-        : getJuzForPage(page);
+    switch (type) {
+      case MushafType.indopak:
+        return IndopakMushafMetadata.getJuzForPage(page);
+      case MushafType.hafizi:
+        return HafiziMushafMetadata.getJuzForPage(page);
+      case MushafType.madinah:
+      case MushafType.uthmani:
+        return getJuzForPage(page);
+    }
   }
 
   /// Page details for [page] in the given [type].
   static MushafPageDetails getPageDetailsFor(int page, MushafType type) {
-    return type == MushafType.indopak
-        ? IndopakMushafMetadata.getPageDetails(page)
-        : getPageDetails(page);
+    switch (type) {
+      case MushafType.indopak:
+        return IndopakMushafMetadata.getPageDetails(page);
+      case MushafType.hafizi:
+        return HafiziMushafMetadata.getPageDetails(page);
+      case MushafType.madinah:
+      case MushafType.uthmani:
+        return getPageDetails(page);
+    }
   }
 
   /// All 114 Surahs with start/end pages for [type].
   static List<MushafSurahItem> getAllSurahsFor(MushafType type) {
-    return type == MushafType.indopak
-        ? IndopakMushafMetadata.getAllSurahs()
-        : getAllSurahs();
+    switch (type) {
+      case MushafType.indopak:
+        return IndopakMushafMetadata.getAllSurahs();
+      case MushafType.hafizi:
+        return HafiziMushafMetadata.getAllSurahs();
+      case MushafType.madinah:
+      case MushafType.uthmani:
+        return getAllSurahs();
+    }
   }
 
   /// All 30 Juzs with start pages for [type].
   static List<MushafJuzItem> getAllJuzsFor(MushafType type) {
-    return type == MushafType.indopak
-        ? IndopakMushafMetadata.getAllJuzs()
-        : getAllJuzs();
+    switch (type) {
+      case MushafType.indopak:
+        return IndopakMushafMetadata.getAllJuzs();
+      case MushafType.hafizi:
+        return HafiziMushafMetadata.getAllJuzs();
+      case MushafType.madinah:
+      case MushafType.uthmani:
+        return getAllJuzs();
+    }
   }
 
   /// Resolves the page number for [ayahKey] (`surah:ayah`) in [type].
   static int getPageForAyahKey(String ayahKey, MushafType type) {
-    if (type == MushafType.indopak) {
-      return IndopakMushafMetadata.getPageForAyahKey(ayahKey);
+    switch (type) {
+      case MushafType.indopak:
+        return IndopakMushafMetadata.getPageForAyahKey(ayahKey);
+      case MushafType.hafizi:
+        return HafiziMushafMetadata.getPageForAyahKey(ayahKey);
+      case MushafType.madinah:
+      case MushafType.uthmani:
+        return (getPageNumber(ayahKey) ?? 1).clamp(1, totalPages);
     }
-    return (getPageNumber(ayahKey) ?? 1).clamp(1, totalPages);
   }
 
   /// Maps a page in [from] Mushaf layout to the closest equivalent page in [to].
@@ -311,8 +347,13 @@ class MushafPageHelper {
     required MushafType to,
   }) {
     if (from == to) return page.clamp(1, totalPagesFor(to));
+    if ((from == MushafType.uthmani && to == MushafType.madinah) ||
+        (from == MushafType.madinah && to == MushafType.uthmani)) {
+      return page.clamp(1, totalPages);
+    }
     final details = getPageDetailsFor(page, from);
-    final String ayahKey = from == MushafType.uthmani
+    final String ayahKey =
+        (from == MushafType.uthmani || from == MushafType.madinah)
         ? (convertAyahNumberToKey(details.startAyah) ??
               "${details.surahNumber}:1")
         : "${details.surahNumber}:${details.startAyah}";

@@ -1,13 +1,15 @@
-import "dart:io";
-
 import "package:al_quran_v3/src/core/di/injection.dart";
+import "package:al_quran_v3/src/features/mushaf/data/datasources/hafizi_mushaf_datasource.dart";
+import "package:al_quran_v3/src/features/mushaf/data/datasources/image_mushaf_datasource.dart";
 import "package:al_quran_v3/src/features/mushaf/data/datasources/indopak_mushaf_datasource.dart";
+import "package:al_quran_v3/src/features/mushaf/data/datasources/madinah_mushaf_datasource.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart";
-import "package:al_quran_v3/src/features/mushaf/domain/utils/indopak_mushaf_metadata.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/screens/quran_script_view.dart";
@@ -15,8 +17,8 @@ import "package:flutter/foundation.dart";
 import "package:hive_ce_flutter/hive_flutter.dart";
 import "package:material_ui/material_ui.dart";
 
-/// Opens either the preferred Mushaf view (13-Line Indo-Pak or downloaded
-/// 15-Line Uthmani) or [QuranScriptView] at the requested position.
+/// Opens either the preferred Mushaf view (13-Line Indo-Pak, 15-Line Hafizi,
+/// or downloaded 15-Line Uthmani) or [QuranScriptView] at the requested position.
 Future<void> openQuranReader(
   BuildContext context, {
   required String startKey,
@@ -34,25 +36,43 @@ Future<void> openQuranReader(
 
   if (preferMushaf) {
     final mushafType = MushafTypePreference.getPreferredMushafType();
-    if (mushafType == MushafType.indopak) {
-      bool isIndoPakDownloaded = false;
+    if (mushafType == MushafType.indopak ||
+        mushafType == MushafType.hafizi ||
+        mushafType == MushafType.madinah) {
+      final ImageMushafDataSource? imageDs = switch (mushafType) {
+        MushafType.hafizi =>
+          getIt.isRegistered<HafiziMushafDataSource>()
+              ? getIt<HafiziMushafDataSource>()
+              : null,
+        MushafType.madinah =>
+          getIt.isRegistered<MadinahMushafDataSource>()
+              ? getIt<MadinahMushafDataSource>()
+              : null,
+        MushafType.indopak =>
+          getIt.isRegistered<IndoPakMushafDataSource>()
+              ? getIt<IndoPakMushafDataSource>()
+              : null,
+        MushafType.uthmani => null,
+      };
+
+      bool isImageMushafDownloaded = false;
       try {
-        if (getIt.isRegistered<IndoPakMushafDataSource>()) {
-          isIndoPakDownloaded = await getIt<IndoPakMushafDataSource>()
-              .isMushafDownloaded();
+        if (imageDs != null) {
+          isImageMushafDownloaded = await imageDs.isMushafDownloaded();
         }
       } catch (_) {}
 
-      if (isIndoPakDownloaded && context.mounted) {
+      if (isImageMushafDownloaded && imageDs != null && context.mounted) {
         int targetPage = MushafPageHelper.getPageForAyahKey(
           toScrollKey ?? startKey,
-          MushafType.indopak,
+          mushafType,
         );
-        if (initialPage != null &&
-            getIt.isRegistered<IndoPakMushafDataSource>()) {
-          final savedPage = await getIt<IndoPakMushafDataSource>()
-              .getLastReadPage();
-          final savedDetails = IndopakMushafMetadata.getPageDetails(savedPage);
+        if (initialPage != null) {
+          final savedPage = await imageDs.getLastReadPage();
+          final savedDetails = MushafPageHelper.getPageDetailsFor(
+            savedPage,
+            mushafType,
+          );
           final startSurah = int.tryParse(startKey.split(":").first) ?? 1;
           if (savedDetails.surahNumber == startSurah) {
             targetPage = savedPage;
@@ -62,14 +82,23 @@ Future<void> openQuranReader(
         await Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => IndopakMushafScreen(initialPage: targetPage),
+            builder: (context) => switch (mushafType) {
+              MushafType.hafizi => HafiziMushafScreen(initialPage: targetPage),
+              MushafType.madinah => MadinahMushafScreen(
+                initialPage: targetPage,
+              ),
+              MushafType.indopak ||
+              MushafType.uthmani => IndopakMushafScreen(
+                initialPage: targetPage,
+              ),
+            },
           ),
         );
         return;
       }
     }
 
-    if (!kIsWeb && !Platform.isLinux) {
+    if (!kIsWeb) {
       bool isMushafDownloaded = false;
       try {
         if (getIt.isRegistered<CheckMushafDownloadedUseCase>()) {

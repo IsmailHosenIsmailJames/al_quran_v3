@@ -38,19 +38,13 @@ class _QuranQuickAccessBarState extends State<QuranQuickAccessBar> {
           builder: (context, historyState) {
             final recentItems = historyState.history.reversed.take(10).toList();
 
-            final hasShortcuts = quickAccessList.isNotEmpty;
             final hasRecent = recentItems.isNotEmpty;
 
-            if (!hasShortcuts && !hasRecent) {
-              return const SizedBox.shrink();
-            }
-
-            // Auto-select valid tab if current tab is empty
+            // Keep Quick Access accessible even if all shortcuts are removed
             int activeTab = _selectedTabIndex;
-            if (!hasShortcuts && activeTab == 0) activeTab = 1;
             if (!hasRecent && activeTab == 1) activeTab = 0;
 
-            final bool showSegmentedToggle = hasShortcuts && hasRecent;
+            final bool showSegmentedToggle = hasRecent;
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -108,15 +102,13 @@ class _QuranQuickAccessBarState extends State<QuranQuickAccessBar> {
                         Row(
                           children: [
                             Icon(
-                              hasShortcuts
-                                  ? FluentIcons.flash_24_regular
-                                  : FluentIcons.history_24_regular,
+                              FluentIcons.flash_24_regular,
                               size: 16,
                               color: themeState.primary,
                             ),
                             const Gap(6),
                             Text(
-                              hasShortcuts ? l10n.quickAccess : l10n.history,
+                              l10n.quickAccess,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
@@ -128,8 +120,8 @@ class _QuranQuickAccessBarState extends State<QuranQuickAccessBar> {
                           ],
                         ),
 
-                      // Edit button (visible when on shortcuts)
-                      if (activeTab == 0 && hasShortcuts)
+                      // Edit button (always accessible on Shortcuts tab, even if empty)
+                      if (activeTab == 0)
                         InkWell(
                           onTap: () => showQuickAccessPopup(context),
                           borderRadius: BorderRadius.circular(8),
@@ -241,6 +233,45 @@ class _QuranQuickAccessBarState extends State<QuranQuickAccessBar> {
     Color primaryColor,
     bool isDark,
   ) {
+    if (list.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+        scrollDirection: Axis.horizontal,
+        children: [
+          InkWell(
+            onTap: () => showQuickAccessPopup(context),
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: primaryColor.withValues(alpha: isDark ? 0.14 : 0.08),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: primaryColor.withValues(alpha: 0.3),
+                  width: 0.9,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add_rounded, size: 15, color: primaryColor),
+                  const Gap(4),
+                  Text(
+                    "Add Quick Access",
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: primaryColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     return ListView.separated(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
       scrollDirection: Axis.horizontal,

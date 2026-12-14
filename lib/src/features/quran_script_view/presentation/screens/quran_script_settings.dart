@@ -15,8 +15,10 @@ import "package:al_quran_v3/src/features/audio/presentation/screens/audio_settin
 import "package:al_quran_v3/src/features/audio/presentation/widgets/reciter_overview.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/get_page_number.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_cubit.dart";
@@ -218,8 +220,28 @@ class QuranScriptSettings extends StatelessWidget {
             themeState: themeState,
             isDark: isDark,
             mushafType: MushafType.indopak,
-            title: "${appLocalizations.mushaf} (${appLocalizations.quranScriptIndopak})",
-            subtitle: "13-Line Indo-Pak • 847 Pages",
+            title: "Indopak 13 Line",
+            subtitle: "847 Pages",
+          ),
+          const Gap(8),
+          _buildMushafLauncherCard(
+            context: context,
+            appLocalizations: appLocalizations,
+            themeState: themeState,
+            isDark: isDark,
+            mushafType: MushafType.hafizi,
+            title: "Indopak 15 Line",
+            subtitle: "610 Pages",
+          ),
+          const Gap(8),
+          _buildMushafLauncherCard(
+            context: context,
+            appLocalizations: appLocalizations,
+            themeState: themeState,
+            isDark: isDark,
+            mushafType: MushafType.madinah,
+            title: "Madinah Mushaf",
+            subtitle: "604 Pages • Classic",
           ),
           const Gap(14),
           // Live Ayah Preview
@@ -294,25 +316,40 @@ class QuranScriptSettings extends StatelessWidget {
                   ? MushafPageHelper.convertPageBetweenTypes(
                       currentPage!,
                       from: MushafType.uthmani,
-                      to: MushafType.indopak,
+                      to: mushafType,
                     )
                   : MushafPageHelper.getPageForAyahKey(
                       currentAyah,
-                      MushafType.indopak,
+                      mushafType,
                     ));
 
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => mushafType == MushafType.indopak
-                ? IndopakMushafScreen(
+            builder: (context) {
+              switch (mushafType) {
+                case MushafType.indopak:
+                  return IndopakMushafScreen(
                     initialPage: targetPage,
                     autoDownload: true,
-                  )
-                : KfgqpcV4LayoutScreen(
+                  );
+                case MushafType.hafizi:
+                  return HafiziMushafScreen(
                     initialPage: targetPage,
                     autoDownload: true,
-                  ),
+                  );
+                case MushafType.madinah:
+                  return MadinahMushafScreen(
+                    initialPage: targetPage,
+                    autoDownload: true,
+                  );
+                case MushafType.uthmani:
+                  return KfgqpcV4LayoutScreen(
+                    initialPage: targetPage,
+                    autoDownload: true,
+                  );
+              }
+            },
           ),
         );
       },

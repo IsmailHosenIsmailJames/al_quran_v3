@@ -14,7 +14,14 @@ import "package:material_ui/material_ui.dart";
 import "package:flutter_bloc/flutter_bloc.dart";
 import "package:gap/gap.dart";
 
-enum ReaderViewMode { ayahByAyah, readingMode, uthmaniMushaf, indopakMushaf }
+enum ReaderViewMode {
+  ayahByAyah,
+  readingMode,
+  uthmaniMushaf,
+  indopakMushaf,
+  hafiziMushaf,
+  madinahMushaf,
+}
 
 class QuranReaderAppBarTitle extends StatelessWidget {
   const QuranReaderAppBarTitle({super.key});
@@ -223,6 +230,14 @@ class QuranReaderViewModeButton extends StatelessWidget {
                 cubit.setPreferMushafView(true);
                 onOpenMushaf(MushafType.indopak);
                 break;
+              case ReaderViewMode.hafiziMushaf:
+                cubit.setPreferMushafView(true);
+                onOpenMushaf(MushafType.hafizi);
+                break;
+              case ReaderViewMode.madinahMushaf:
+                cubit.setPreferMushafView(true);
+                onOpenMushaf(MushafType.madinah);
+                break;
             }
           },
           itemBuilder: (context) => [
@@ -271,10 +286,50 @@ class QuranReaderViewModeButton extends StatelessWidget {
                     color: themeState.primary,
                   ),
                   const Gap(10),
-                  Expanded(
+                  const Expanded(
                     child: Text(
-                      "${l10n.mushaf} (${l10n.quranScriptIndopak} • 13-Line)",
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      "Indopak 13 Line",
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Icon(Icons.open_in_new_rounded, size: 15),
+                ],
+              ),
+            ),
+            PopupMenuItem<ReaderViewMode>(
+              value: ReaderViewMode.hafiziMushaf,
+              child: Row(
+                children: [
+                  Icon(
+                    FluentIcons.book_open_24_filled,
+                    size: 18,
+                    color: themeState.primary,
+                  ),
+                  const Gap(10),
+                  const Expanded(
+                    child: Text(
+                      "Indopak 15 Line",
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Icon(Icons.open_in_new_rounded, size: 15),
+                ],
+              ),
+            ),
+            PopupMenuItem<ReaderViewMode>(
+              value: ReaderViewMode.madinahMushaf,
+              child: Row(
+                children: [
+                  Icon(
+                    FluentIcons.book_open_24_filled,
+                    size: 18,
+                    color: themeState.primary,
+                  ),
+                  const Gap(10),
+                  const Expanded(
+                    child: Text(
+                      "Madinah Mushaf",
+                      style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
                   const Icon(Icons.open_in_new_rounded, size: 15),

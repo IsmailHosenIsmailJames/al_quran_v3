@@ -12,12 +12,14 @@ import "package:path_provider/path_provider.dart";
 import "package:permission_handler/permission_handler.dart";
 
 class MushafDownloadSnapshot {
+  final String mushafId;
   final String status;
   final double progress;
   final String message;
   final String? error;
 
   const MushafDownloadSnapshot({
+    this.mushafId = "uthmani",
     this.status = "idle",
     this.progress = 0.0,
     this.message = "",
@@ -30,6 +32,7 @@ class MushafDownloadSnapshot {
   factory MushafDownloadSnapshot.fromMap(Map<dynamic, dynamic>? raw) {
     if (raw == null) return const MushafDownloadSnapshot();
     return MushafDownloadSnapshot(
+      mushafId: raw["mushafId"]?.toString() ?? "uthmani",
       status: raw["status"]?.toString() ?? "idle",
       progress: ((raw["progress"] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0),
       message: raw["message"]?.toString() ?? "",
@@ -135,14 +138,23 @@ class SetupDownloadSnapshot {
 
 class DownloadSnapshot {
   final MushafDownloadSnapshot mushaf;
+  final Map<String, MushafDownloadSnapshot> mushafs;
   final AudioDownloadSnapshot audio;
   final SetupDownloadSnapshot setup;
 
   const DownloadSnapshot({
     this.mushaf = const MushafDownloadSnapshot(),
+    this.mushafs = const {},
     this.audio = const AudioDownloadSnapshot(),
     this.setup = const SetupDownloadSnapshot(),
   });
+
+  MushafDownloadSnapshot mushafFor(String mushafId) {
+    final direct = mushafs[mushafId];
+    if (direct != null) return direct;
+    if (mushafId == "uthmani") return mushaf;
+    return MushafDownloadSnapshot(mushafId: mushafId);
+  }
 }
 
 class AudioSurahDownloadTarget {
@@ -207,6 +219,9 @@ class BackgroundDownloadService {
     ensureListening();
     return _mushafController.stream;
   }
+
+  Stream<MushafDownloadSnapshot> mushafEventsFor(String mushafId) =>
+      mushafEvents.where((event) => event.mushafId == mushafId);
 
   Stream<AudioDownloadSnapshot> get audioEvents {
     ensureListening();
@@ -279,8 +294,21 @@ class BackgroundDownloadService {
     try {
       final res = await _channel.invokeMethod<dynamic>("getDownloadSnapshot");
       if (res is Map) {
+        final mushafs = <String, MushafDownloadSnapshot>{};
+        final rawMushafs = res["mushafs"];
+        if (rawMushafs is Map) {
+          for (final entry in rawMushafs.entries) {
+            final key = entry.key.toString();
+            if (entry.value is Map) {
+              final mapCopy = Map<dynamic, dynamic>.from(entry.value as Map);
+              mapCopy.putIfAbsent("mushafId", () => key);
+              mushafs[key] = MushafDownloadSnapshot.fromMap(mapCopy);
+            }
+          }
+        }
         return DownloadSnapshot(
           mushaf: MushafDownloadSnapshot.fromMap(res["mushaf"] as Map?),
+          mushafs: mushafs,
           audio: AudioDownloadSnapshot.fromMap(res["audio"] as Map?),
           setup: SetupDownloadSnapshot.fromMap(res["setup"] as Map?),
         );
@@ -302,7 +330,27 @@ class BackgroundDownloadService {
     }
   }
 
+  static int _mushafSlotOffset(String mushafId) {
+    int hash = 0;
+    for (final unit in mushafId.codeUnits) {
+      hash = ((hash * 31) + unit) & 0x1FF;
+    }
+    return hash;
+  }
+
+  int iosProgressNotifIdFor(String mushafId) => mushafId == "uthmani"
+      ? mushafNotifId
+      : 74200 + _mushafSlotOffset(mushafId);
+
+  int iosResultNotifIdFor(String mushafId) => mushafId == "uthmani"
+      ? mushafNotifId + 100
+      : 76200 + _mushafSlotOffset(mushafId);
+
   Future<void> startMushafDownload({
+    String mushafId = "uthmani",
+    String? title,
+    String? resultTitle,
+    String? resultBody,
     required String primaryUrl,
     required String fallbackUrl,
     required String zipFilePath,
@@ -311,6 +359,10 @@ class BackgroundDownloadService {
   }) async {
     ensureListening();
     await _channel.invokeMethod<void>("startMushafDownload", {
+      "mushafId": mushafId,
+      "title": ?title,
+      "resultTitle": ?resultTitle,
+      "resultBody": ?resultBody,
       "primaryUrl": primaryUrl,
       "fallbackUrl": fallbackUrl,
       "zipFilePath": zipFilePath,
@@ -319,10 +371,12 @@ class BackgroundDownloadService {
     });
   }
 
-  Future<void> cancelMushafDownload() async {
+  Future<void> cancelMushafDownload({String mushafId = "uthmani"}) async {
     if (!isNativeAndroidSupported) return;
     try {
-      await _channel.invokeMethod<void>("cancelMushafDownload");
+      await _channel.invokeMethod<void>("cancelMushafDownload", {
+        "mushafId": mushafId,
+      });
     } catch (_) {}
   }
 

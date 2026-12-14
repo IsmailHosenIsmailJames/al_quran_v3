@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -25,10 +26,17 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.ZipFile
+import kotlin.concurrent.withLock
 
 class QuranDownloadService : Service() {
 
@@ -58,6 +66,10 @@ class QuranDownloadService : Service() {
         const val EXTRA_ZIP_FILE_PATH = "zipFilePath"
         const val EXTRA_BASE_DIR_PATH = "baseDirPath"
         const val EXTRA_READY_MARKER_FILE = "readyMarkerFile"
+        const val EXTRA_MUSHAF_ID = "mushafId"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_RESULT_TITLE = "resultTitle"
+        const val EXTRA_RESULT_BODY = "resultBody"
         const val EXTRA_JOB_FILE_PATH = "jobFilePath"
         const val EXTRA_PROGRESS = "progress"
         const val EXTRA_STEP_NAME = "stepName"
@@ -67,14 +79,16 @@ class QuranDownloadService : Service() {
         const val EXTRA_SHOW_NOTIFICATION = "showNotification"
         const val EXTRA_DOWNLOAD_TARGET = "download_target"
 
+        const val DEFAULT_MUSHAF_ID = "uthmani"
+
         private val mainHandler = Handler(Looper.getMainLooper())
         private val stateLock = Any()
 
         @Volatile
         private var eventSink: EventChannel.EventSink? = null
 
-        private val mushafRunning = AtomicBoolean(false)
-        private val mushafCancelled = AtomicBoolean(false)
+        private val mushafRunningMap = ConcurrentHashMap<String, AtomicBoolean>()
+        private val mushafCancelledMap = ConcurrentHashMap<String, AtomicBoolean>()
 
         private val audioRunning = AtomicBoolean(false)
         private val audioCancelled = AtomicBoolean(false)
@@ -83,13 +97,45 @@ class QuranDownloadService : Service() {
         private val setupRunning = AtomicBoolean(false)
         private val setupCancelled = AtomicBoolean(false)
 
-        private var mushafState: MutableMap<String, Any?> = mutableMapOf(
+        private fun defaultMushafState(mushafId: String): MutableMap<String, Any?> = mutableMapOf(
             "type" to "mushaf",
+            "mushafId" to mushafId,
             "status" to "idle",
             "progress" to 0.0,
             "message" to "",
             "error" to null
         )
+
+        private val mushafStates = HashMap<String, MutableMap<String, Any?>>().apply {
+            put(DEFAULT_MUSHAF_ID, defaultMushafState(DEFAULT_MUSHAF_ID))
+        }
+
+        private fun isMushafRunningFlag(mushafId: String): AtomicBoolean =
+            synchronized(stateLock) {
+                mushafRunningMap.getOrPut(mushafId) { AtomicBoolean(false) }
+            }
+
+        private fun isMushafCancelledFlag(mushafId: String): AtomicBoolean =
+            synchronized(stateLock) {
+                mushafCancelledMap.getOrPut(mushafId) { AtomicBoolean(false) }
+            }
+
+        private fun mushafProgressNotifId(mushafId: String): Int =
+            if (mushafId == DEFAULT_MUSHAF_ID) {
+                NOTIF_ID_MUSHAF
+            } else {
+                74200 + (mushafId.hashCode() and 0x1FF)
+            }
+
+        private fun mushafResultNotifId(mushafId: String): Int =
+            if (mushafId == DEFAULT_MUSHAF_ID) {
+                NOTIF_ID_MUSHAF_RESULT
+            } else {
+                76200 + (mushafId.hashCode() and 0x1FF)
+            }
+
+        private fun mushafNavTarget(mushafId: String): String =
+            if (mushafId == DEFAULT_MUSHAF_ID) "mushaf" else "mushaf:$mushafId"
 
         private var audioState: MutableMap<String, Any?> = mutableMapOf(
             "type" to "audio",
@@ -128,18 +174,27 @@ class QuranDownloadService : Service() {
 
         fun getSnapshot(): Map<String, Any> {
             synchronized(stateLock) {
+                val allMushafs = HashMap<String, Map<String, Any?>>()
+                for ((id, st) in mushafStates) {
+                    allMushafs[id] = HashMap(st)
+                }
+                val uthmani = mushafStates[DEFAULT_MUSHAF_ID]
+                    ?: defaultMushafState(DEFAULT_MUSHAF_ID)
                 return mapOf(
-                    "mushaf" to HashMap(mushafState),
+                    "mushaf" to HashMap(uthmani),
+                    "mushafs" to allMushafs,
                     "audio" to HashMap(audioState),
                     "setup" to HashMap(setupState)
                 )
             }
         }
 
-        fun getSlotSnapshot(slot: String): Map<String, Any?> {
+        fun getSlotSnapshot(slot: String, mushafId: String = DEFAULT_MUSHAF_ID): Map<String, Any?> {
             synchronized(stateLock) {
                 return when (slot) {
-                    "mushaf" -> HashMap(mushafState)
+                    "mushaf" -> HashMap(
+                        mushafStates.getOrPut(mushafId) { defaultMushafState(mushafId) }
+                    )
                     "audio" -> HashMap(audioState)
                     "setup" -> HashMap(setupState)
                     else -> emptyMap()
@@ -148,6 +203,7 @@ class QuranDownloadService : Service() {
         }
 
         private fun updateMushafState(
+            mushafId: String,
             status: String,
             progress: Double,
             message: String,
@@ -155,11 +211,14 @@ class QuranDownloadService : Service() {
         ) {
             val payload: Map<String, Any?>
             synchronized(stateLock) {
-                mushafState["status"] = status
-                mushafState["progress"] = progress.coerceIn(0.0, 1.0)
-                mushafState["message"] = message
-                mushafState["error"] = error
-                payload = HashMap(mushafState)
+                val st = mushafStates.getOrPut(mushafId) { defaultMushafState(mushafId) }
+                st["type"] = "mushaf"
+                st["mushafId"] = mushafId
+                st["status"] = status
+                st["progress"] = progress.coerceIn(0.0, 1.0)
+                st["message"] = message
+                st["error"] = error
+                payload = HashMap(st)
             }
             emitEvent(payload)
         }
@@ -192,18 +251,15 @@ class QuranDownloadService : Service() {
         }
     }
 
-    private val executor = Executors.newFixedThreadPool(3)
+    private val executor = Executors.newFixedThreadPool(4)
     private val slotLock = Any()
     private val activeForegroundNotifications = LinkedHashMap<Int, Notification>()
     private var currentForegroundNotifId: Int? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var setupWatchdogRunnable: Runnable? = null
 
-    @Volatile
-    private var activeMushafConn: HttpURLConnection? = null
-
-    @Volatile
-    private var activeAudioConn: HttpURLConnection? = null
+    private val activeMushafConns = ConcurrentHashMap<String, HttpURLConnection>()
+    private val activeAudioConns = ConcurrentHashMap.newKeySet<HttpURLConnection>()
 
     @Volatile
     private var activeSetupConn: HttpURLConnection? = null
@@ -216,6 +272,7 @@ class QuranDownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        System.setProperty("http.maxConnections", "8")
         createNotificationChannels()
     }
 
@@ -225,51 +282,71 @@ class QuranDownloadService : Service() {
 
         when (action) {
             ACTION_START_MUSHAF -> {
+                val mushafId = intent.getStringExtra(EXTRA_MUSHAF_ID)?.takeIf { it.isNotBlank() } ?: DEFAULT_MUSHAF_ID
+                val displayTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "Mushaf"
+                val resultTitle = intent.getStringExtra(EXTRA_RESULT_TITLE)?.takeIf { it.isNotBlank() }
+                    ?: "$displayTitle Downloaded"
+                val resultBody = intent.getStringExtra(EXTRA_RESULT_BODY)?.takeIf { it.isNotBlank() }
+                    ?: if (mushafId == DEFAULT_MUSHAF_ID) {
+                        "15-Line Madani Mushaf is ready for offline reading."
+                    } else {
+                        "$displayTitle is ready for offline reading."
+                    }
                 val primaryUrl = intent.getStringExtra(EXTRA_PRIMARY_URL) ?: ""
                 val fallbackUrl = intent.getStringExtra(EXTRA_FALLBACK_URL) ?: ""
                 val zipFilePath = intent.getStringExtra(EXTRA_ZIP_FILE_PATH) ?: ""
                 val baseDirPath = intent.getStringExtra(EXTRA_BASE_DIR_PATH) ?: ""
                 val readyMarkerFile = intent.getStringExtra(EXTRA_READY_MARKER_FILE) ?: ".mushaf_ready"
 
+                val notifId = mushafProgressNotifId(mushafId)
+                val target = mushafNavTarget(mushafId)
+                val runningFlag = isMushafRunningFlag(mushafId)
+                val cancelFlag = isMushafCancelledFlag(mushafId)
+
                 if (primaryUrl.isEmpty() || zipFilePath.isEmpty() || baseDirPath.isEmpty()) {
-                    ensureForegroundPlaceholderIfEmpty(NOTIF_ID_MUSHAF)
-                    releaseSlot(NOTIF_ID_MUSHAF)
+                    ensureForegroundPlaceholderIfEmpty(notifId)
+                    releaseSlot(notifId)
                     return START_NOT_STICKY
                 }
 
-                if (!mushafRunning.compareAndSet(false, true)) {
+                if (!runningFlag.compareAndSet(false, true)) {
                     // Single-flight: keep foreground alive if needed and emit existing state
                     val hasExisting = synchronized(slotLock) {
-                        val existing = activeForegroundNotifications[NOTIF_ID_MUSHAF]
+                        val existing = activeForegroundNotifications[notifId]
                         if (existing != null && currentForegroundNotifId == null) {
-                            promoteOrUpdateSlot(NOTIF_ID_MUSHAF, existing)
+                            promoteOrUpdateSlot(notifId, existing)
                             true
                         } else {
                             currentForegroundNotifId != null
                         }
                     }
                     if (!hasExisting) {
-                        ensureForegroundPlaceholderIfEmpty(NOTIF_ID_MUSHAF)
+                        ensureForegroundPlaceholderIfEmpty(notifId)
                     }
-                    emitEvent(getSlotSnapshot("mushaf"))
+                    emitEvent(getSlotSnapshot("mushaf", mushafId))
                     return START_NOT_STICKY
                 }
 
-                mushafCancelled.set(false)
+                cancelFlag.set(false)
                 val initialNotif = buildProgressNotification(
-                    notifId = NOTIF_ID_MUSHAF,
-                    title = "Downloading Mushaf",
+                    notifId = notifId,
+                    title = "Downloading $displayTitle",
                     subtitle = "Preparing download...",
                     progressPercent = 0,
                     indeterminate = true,
                     cancelAction = ACTION_CANCEL_MUSHAF,
-                    target = "mushaf"
+                    target = target,
+                    cancelExtraId = mushafId
                 )
-                promoteOrUpdateSlot(NOTIF_ID_MUSHAF, initialNotif)
-                updateMushafState("downloading", 0.0, "Downloading Mushaf Data...")
+                promoteOrUpdateSlot(notifId, initialNotif)
+                updateMushafState(mushafId, "downloading", 0.0, "Downloading $displayTitle Data...")
 
                 executor.execute {
                     runMushafJob(
+                        mushafId = mushafId,
+                        displayTitle = displayTitle,
+                        resultTitle = resultTitle,
+                        resultBody = resultBody,
                         primaryUrl = primaryUrl,
                         fallbackUrl = fallbackUrl,
                         zipFilePath = zipFilePath,
@@ -280,11 +357,16 @@ class QuranDownloadService : Service() {
             }
 
             ACTION_CANCEL_MUSHAF -> {
-                mushafCancelled.set(true)
-                disconnectQuietly(activeMushafConn)
-                if (!mushafRunning.get()) {
-                    updateMushafState("cancelled", 0.0, "")
-                    releaseSlot(NOTIF_ID_MUSHAF)
+                val mushafId = intent.getStringExtra(EXTRA_MUSHAF_ID)?.takeIf { it.isNotBlank() } ?: DEFAULT_MUSHAF_ID
+                val cancelFlag = isMushafCancelledFlag(mushafId)
+                val runningFlag = isMushafRunningFlag(mushafId)
+                val notifId = mushafProgressNotifId(mushafId)
+
+                cancelFlag.set(true)
+                disconnectQuietly(activeMushafConns.remove(mushafId))
+                if (!runningFlag.get()) {
+                    updateMushafState(mushafId, "cancelled", 0.0, "")
+                    releaseSlot(notifId)
                 }
             }
 
@@ -332,7 +414,7 @@ class QuranDownloadService : Service() {
 
             ACTION_CANCEL_AUDIO -> {
                 audioCancelled.set(true)
-                disconnectQuietly(activeAudioConn)
+                cancelActiveAudioConnections()
                 if (!audioRunning.get()) {
                     updateAudioState {
                         it["status"] = "cancelled"
@@ -481,16 +563,30 @@ class QuranDownloadService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        mushafCancelled.set(true)
+        for (flag in mushafCancelledMap.values) {
+            flag.set(true)
+        }
         audioCancelled.set(true)
         setupCancelled.set(true)
-        disconnectQuietly(activeMushafConn)
-        disconnectQuietly(activeAudioConn)
+        for (conn in activeMushafConns.values) {
+            disconnectQuietly(conn)
+        }
+        activeMushafConns.clear()
+        cancelActiveAudioConnections()
         disconnectQuietly(activeSetupConn)
         cancelSetupWatchdog()
 
-        if (mushafRunning.getAndSet(false)) {
-            updateMushafState("failed", 0.0, "Download timed out", "Background time limit reached. Please retry.")
+        val activeIds = synchronized(stateLock) { mushafRunningMap.entries.map { it.key to it.value } }
+        for ((mushafId, runningFlag) in activeIds) {
+            if (runningFlag.getAndSet(false)) {
+                updateMushafState(
+                    mushafId,
+                    "failed",
+                    0.0,
+                    "Download timed out",
+                    "Background time limit reached. Please retry."
+                )
+            }
         }
         if (audioRunning.getAndSet(false)) {
             updateAudioState {
@@ -519,12 +615,17 @@ class QuranDownloadService : Service() {
     }
 
     override fun onDestroy() {
-        mushafCancelled.set(true)
+        for (flag in mushafCancelledMap.values) {
+            flag.set(true)
+        }
         audioCancelled.set(true)
         setupCancelled.set(true)
         cancelSetupWatchdog()
-        disconnectQuietly(activeMushafConn)
-        disconnectQuietly(activeAudioConn)
+        for (conn in activeMushafConns.values) {
+            disconnectQuietly(conn)
+        }
+        activeMushafConns.clear()
+        cancelActiveAudioConnections()
         disconnectQuietly(activeSetupConn)
         releaseWakeLock()
         executor.shutdownNow()
@@ -532,6 +633,10 @@ class QuranDownloadService : Service() {
     }
 
     private fun runMushafJob(
+        mushafId: String,
+        displayTitle: String,
+        resultTitle: String,
+        resultBody: String,
         primaryUrl: String,
         fallbackUrl: String,
         zipFilePath: String,
@@ -540,10 +645,16 @@ class QuranDownloadService : Service() {
     ) {
         val zipFile = File(zipFilePath)
         val partFile = File("$zipFilePath.part")
+        val notifId = mushafProgressNotifId(mushafId)
+        val resultNotifId = mushafResultNotifId(mushafId)
+        val target = mushafNavTarget(mushafId)
+        val runningFlag = isMushafRunningFlag(mushafId)
+        val cancelFlag = isMushafCancelledFlag(mushafId)
+
         try {
             File(baseDirPath).mkdirs()
             zipFile.parentFile?.mkdirs()
-            notificationManager.cancel(NOTIF_ID_MUSHAF_RESULT)
+            notificationManager.cancel(resultNotifId)
 
             var lastUpdateMs = 0L
             var lastPercent = -1
@@ -553,8 +664,14 @@ class QuranDownloadService : Service() {
                 fallbackUrl = fallbackUrl.takeIf { it.isNotBlank() },
                 destFile = zipFile,
                 partFile = partFile,
-                cancelFlag = mushafCancelled,
-                connSetter = { activeMushafConn = it }
+                cancelFlag = cancelFlag,
+                connSetter = { conn ->
+                    if (conn != null) {
+                        activeMushafConns[mushafId] = conn
+                    } else {
+                        activeMushafConns.remove(mushafId)
+                    }
+                }
             ) { bytesRead, totalBytes ->
                 val now = System.currentTimeMillis()
                 val dlFraction = if (totalBytes > 0) {
@@ -572,43 +689,45 @@ class QuranDownloadService : Service() {
                     } else {
                         "Downloading ${formatBytesMb(bytesRead)}..."
                     }
-                    updateMushafState("downloading", overall, subtitle)
+                    updateMushafState(mushafId, "downloading", overall, subtitle)
                     val notif = buildProgressNotification(
-                        notifId = NOTIF_ID_MUSHAF,
-                        title = "Downloading Mushaf",
+                        notifId = notifId,
+                        title = "Downloading $displayTitle",
                         subtitle = subtitle,
                         progressPercent = pct,
                         indeterminate = totalBytes <= 0,
                         cancelAction = ACTION_CANCEL_MUSHAF,
-                        target = "mushaf"
+                        target = target,
+                        cancelExtraId = mushafId
                     )
-                    promoteOrUpdateSlot(NOTIF_ID_MUSHAF, notif)
+                    promoteOrUpdateSlot(notifId, notif)
                 }
             }
 
-            if (mushafCancelled.get() || !downloaded) {
-                updateMushafState("cancelled", 0.0, "")
+            if (cancelFlag.get() || !downloaded) {
+                updateMushafState(mushafId, "cancelled", 0.0, "")
                 return
             }
 
             // Extraction phase (0.5 -> 1.0)
-            updateMushafState("extracting", 0.55, "Extracting Data...")
+            updateMushafState(mushafId, "extracting", 0.55, "Extracting Data...")
             val extractStartNotif = buildProgressNotification(
-                notifId = NOTIF_ID_MUSHAF,
-                title = "Installing Mushaf",
-                subtitle = "Extracting pages and fonts...",
+                notifId = notifId,
+                title = "Installing $displayTitle",
+                subtitle = "Extracting offline pages...",
                 progressPercent = 55,
                 indeterminate = false,
                 cancelAction = ACTION_CANCEL_MUSHAF,
-                target = "mushaf"
+                target = target,
+                cancelExtraId = mushafId
             )
-            promoteOrUpdateSlot(NOTIF_ID_MUSHAF, extractStartNotif)
+            promoteOrUpdateSlot(notifId, extractStartNotif)
 
             extractZipSafely(
                 zipFile = zipFile,
                 baseDir = File(baseDirPath),
                 readyMarkerFile = readyMarkerFile,
-                cancelFlag = mushafCancelled
+                cancelFlag = cancelFlag
             ) { entryFraction ->
                 val now = System.currentTimeMillis()
                 val overall = 0.5 + (entryFraction.coerceIn(0.0, 1.0) * 0.5)
@@ -616,56 +735,57 @@ class QuranDownloadService : Service() {
                 if (now - lastUpdateMs >= 250 || pct != lastPercent) {
                     lastUpdateMs = now
                     lastPercent = pct
-                    updateMushafState("extracting", overall, "Extracting Data...")
+                    updateMushafState(mushafId, "extracting", overall, "Extracting Data...")
                     val notif = buildProgressNotification(
-                        notifId = NOTIF_ID_MUSHAF,
-                        title = "Installing Mushaf",
+                        notifId = notifId,
+                        title = "Installing $displayTitle",
                         subtitle = "Extracting offline layout ($pct%)",
                         progressPercent = pct,
                         indeterminate = false,
                         cancelAction = ACTION_CANCEL_MUSHAF,
-                        target = "mushaf"
+                        target = target,
+                        cancelExtraId = mushafId
                     )
-                    promoteOrUpdateSlot(NOTIF_ID_MUSHAF, notif)
+                    promoteOrUpdateSlot(notifId, notif)
                 }
             }
 
-            if (mushafCancelled.get()) {
-                updateMushafState("cancelled", 0.0, "")
+            if (cancelFlag.get()) {
+                updateMushafState(mushafId, "cancelled", 0.0, "")
                 return
             }
 
-            updateMushafState("completed", 1.0, "Done")
+            updateMushafState(mushafId, "completed", 1.0, "Done")
             showResultNotification(
-                notifId = NOTIF_ID_MUSHAF_RESULT,
-                title = "Mushaf Downloaded",
-                body = "15-Line Madani Mushaf is ready for offline reading.",
+                notifId = resultNotifId,
+                title = resultTitle,
+                body = resultBody,
                 success = true,
-                target = "mushaf"
+                target = target
             )
         } catch (e: DownloadCancelledException) {
-            updateMushafState("cancelled", 0.0, "")
+            updateMushafState(mushafId, "cancelled", 0.0, "")
         } catch (e: Exception) {
-            if (mushafCancelled.get()) {
-                updateMushafState("cancelled", 0.0, "")
+            if (cancelFlag.get()) {
+                updateMushafState(mushafId, "cancelled", 0.0, "")
             } else {
                 val msg = e.message?.takeIf { it.isNotBlank() }
                     ?: "Download failed. Please check your connection and try again."
-                updateMushafState("failed", 0.0, msg, msg)
+                updateMushafState(mushafId, "failed", 0.0, msg, msg)
                 showResultNotification(
-                    notifId = NOTIF_ID_MUSHAF_RESULT,
-                    title = "Mushaf Download Failed",
+                    notifId = resultNotifId,
+                    title = "$displayTitle Download Failed",
                     body = msg,
                     success = false,
-                    target = "mushaf"
+                    target = target
                 )
             }
         } finally {
-            activeMushafConn = null
+            activeMushafConns.remove(mushafId)
             quietDelete(partFile)
             quietDelete(zipFile)
-            mushafRunning.set(false)
-            releaseSlot(NOTIF_ID_MUSHAF)
+            runningFlag.set(false)
+            releaseSlot(notifId)
         }
     }
 
@@ -693,6 +813,7 @@ class QuranDownloadService : Service() {
             var completedSurahs = 0
             var lastNotifMs = 0L
             var lastNotifPct = -1
+            val hostThrottles = ConcurrentHashMap<String, AudioDownloadThrottle>()
 
             for (sIdx in 0 until totalSurahs) {
                 if (audioCancelled.get()) {
@@ -708,14 +829,25 @@ class QuranDownloadService : Service() {
 
                 File(surahDir).mkdirs()
 
+                val pendingAyahs = ArrayList<Int>(versesCount)
+                for (ayah in 1..versesCount) {
+                    val paddedAyah = ayah.toString().padStart(3, '0')
+                    val targetFile = File(surahDir, "$paddedAyah.mp3")
+                    if (!targetFile.exists() || targetFile.length() <= 0L) {
+                        pendingAyahs.add(ayah)
+                    }
+                }
+                val initialCompleted = versesCount - pendingAyahs.size
+                val initialSurahFrac = initialCompleted.toDouble() / versesCount.toDouble()
+
                 updateAudioState {
                     it["status"] = "downloading"
                     it["reciterKey"] = reciterKey
                     it["reciterName"] = reciterName
                     it["surahNumber"] = surahId
                     it["surahName"] = surahName
-                    it["progress"] = 0.0
-                    it["downloadedAyahs"] = 0
+                    it["progress"] = initialSurahFrac
+                    it["downloadedAyahs"] = initialCompleted
                     it["totalAyahs"] = versesCount
                     it["isBulk"] = isBulk
                     it["bulkCompletedSurahs"] = completedSurahs
@@ -723,60 +855,60 @@ class QuranDownloadService : Service() {
                     it["error"] = null
                 }
 
-                val paddedSurah = surahId.toString().padStart(3, '0')
-
-                for (ayah in 1..versesCount) {
-                    if (audioCancelled.get()) {
-                        throw DownloadCancelledException()
+                if (pendingAyahs.isNotEmpty()) {
+                    val hostKey = try {
+                        Uri.parse(baseUrl).host?.lowercase(Locale.US) ?: ""
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    val throttle = hostThrottles.getOrPut(hostKey) {
+                        AudioDownloadThrottle.forBaseUrl(baseUrl)
                     }
 
-                    val paddedAyah = ayah.toString().padStart(3, '0')
-                    val targetFile = File(surahDir, "$paddedAyah.mp3")
-                    val tempFile = File(surahDir, "$paddedAyah.mp3.tmp")
+                    val paddedSurah = surahId.toString().padStart(3, '0')
+                    val nextIndex = AtomicInteger(0)
+                    val completedCount = AtomicInteger(initialCompleted)
+                    val inFlightFractions = ConcurrentHashMap<Int, Double>()
+                    val firstError = AtomicReference<Throwable?>(null)
+                    val progressLock = Any()
 
-                    val alreadyValid = targetFile.exists() && targetFile.length() > 0L
-                    if (!alreadyValid) {
-                        val url = "$baseUrl/$paddedSurah$paddedAyah.mp3"
-                        downloadSingleWithRetry(
-                            url = url,
-                            destFile = targetFile,
-                            tempFile = tempFile,
-                            cancelFlag = audioCancelled,
-                            connSetter = { activeAudioConn = it },
-                            maxAttempts = 2
-                        ) { bytesRead, totalBytes ->
-                            val ayahFrac = if (totalBytes > 0) {
-                                (bytesRead.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
-                            } else {
-                                0.0
-                            }
-                            val surahFrac = ((ayah - 1) + ayahFrac) / versesCount.toDouble()
+                    fun publishAudioProgress(force: Boolean) {
+                        synchronized(progressLock) {
+                            val doneCount = completedCount.get().coerceIn(0, versesCount)
+                            val inFlightSum = inFlightFractions.values.sum()
+                            val surahFrac = ((doneCount + inFlightSum) / versesCount.toDouble())
+                                .coerceIn(0.0, 1.0)
                             val overallFrac = if (isBulk) {
                                 (completedSurahs + surahFrac) / totalSurahs.toDouble()
                             } else {
                                 surahFrac
                             }
-                            val pct = (overallFrac * 100).toInt().coerceIn(0, 100)
+                            val pctDone = (overallFrac * 100).toInt().coerceIn(0, 100)
                             val now = System.currentTimeMillis()
-                            if (now - lastNotifMs >= 250 || pct != lastNotifPct) {
+                            if (force || now - lastNotifMs >= 250 || pctDone != lastNotifPct) {
                                 lastNotifMs = now
-                                lastNotifPct = pct
+                                lastNotifPct = pctDone
                                 updateAudioState {
                                     it["progress"] = surahFrac
-                                    it["downloadedAyahs"] = ayah - 1
+                                    it["downloadedAyahs"] = doneCount
                                     it["totalAyahs"] = versesCount
                                 }
                                 val title = if (isBulk) {
-                                    "Downloading Audio (${completedSurahs + 1}/$totalSurahs)"
+                                    "Downloading $surahName (${completedSurahs + 1}/$totalSurahs)"
                                 } else {
                                     "Downloading $surahName"
                                 }
-                                val subtitle = "$reciterName • Ayah $ayah/$versesCount"
+                                val notifPct = if (isBulk) {
+                                    (surahFrac * 100).toInt().coerceIn(0, 100)
+                                } else {
+                                    pctDone
+                                }
+                                val subtitle = "$reciterName • Ayah $doneCount/$versesCount"
                                 val notif = buildProgressNotification(
                                     notifId = NOTIF_ID_AUDIO,
                                     title = title,
                                     subtitle = subtitle,
-                                    progressPercent = pct,
+                                    progressPercent = notifPct,
                                     indeterminate = false,
                                     cancelAction = ACTION_CANCEL_AUDIO,
                                     target = "audio"
@@ -786,43 +918,71 @@ class QuranDownloadService : Service() {
                         }
                     }
 
-                    val surahFracDone = ayah.toDouble() / versesCount.toDouble()
-                    val overallFracDone = if (isBulk) {
-                        (completedSurahs + surahFracDone) / totalSurahs.toDouble()
-                    } else {
-                        surahFracDone
+                    publishAudioProgress(force = true)
+
+                    val workerCount = throttle.maxConcurrency.coerceAtMost(pendingAyahs.size)
+                    val workerPool = Executors.newFixedThreadPool(workerCount)
+                    val latch = CountDownLatch(workerCount)
+
+                    try {
+                        for (w in 0 until workerCount) {
+                            workerPool.execute {
+                                try {
+                                    while (!audioCancelled.get() && firstError.get() == null) {
+                                        val idx = nextIndex.getAndIncrement()
+                                        if (idx >= pendingAyahs.size) break
+                                        val ayah = pendingAyahs[idx]
+                                        val paddedAyah = ayah.toString().padStart(3, '0')
+                                        val targetFile = File(surahDir, "$paddedAyah.mp3")
+                                        val tempFile = File(surahDir, "$paddedAyah.mp3.tmp")
+                                        val url = "$baseUrl/$paddedSurah$paddedAyah.mp3"
+
+                                        downloadAudioAyahAdaptive(
+                                            url = url,
+                                            destFile = targetFile,
+                                            tempFile = tempFile,
+                                            throttle = throttle,
+                                            cancelFlag = audioCancelled,
+                                            maxAttempts = 4
+                                        ) { bytesRead, totalBytes ->
+                                            val ayahFrac = if (totalBytes > 0) {
+                                                (bytesRead.toDouble() / totalBytes.toDouble())
+                                                    .coerceIn(0.0, 1.0)
+                                            } else {
+                                                0.0
+                                            }
+                                            inFlightFractions[ayah] = ayahFrac
+                                            publishAudioProgress(force = false)
+                                        }
+
+                                        inFlightFractions.remove(ayah)
+                                        val done = completedCount.incrementAndGet()
+                                        publishAudioProgress(force = done >= versesCount)
+                                    }
+                                } catch (t: Throwable) {
+                                    inFlightFractions.clear()
+                                    if (t !is DownloadCancelledException) {
+                                        firstError.compareAndSet(null, t)
+                                    }
+                                } finally {
+                                    latch.countDown()
+                                }
+                            }
+                        }
+                        latch.await()
+                    } finally {
+                        workerPool.shutdownNow()
                     }
-                    val pctDone = (overallFracDone * 100).toInt().coerceIn(0, 100)
-                    val now = System.currentTimeMillis()
-                    if (ayah == versesCount || now - lastNotifMs >= 200 || pctDone != lastNotifPct) {
-                        lastNotifMs = now
-                        lastNotifPct = pctDone
-                        updateAudioState {
-                            it["progress"] = surahFracDone
-                            it["downloadedAyahs"] = ayah
-                            it["totalAyahs"] = versesCount
-                        }
-                        val title = if (isBulk) {
-                            "Downloading $surahName (${completedSurahs + 1}/$totalSurahs)"
-                        } else {
-                            "Downloading $surahName"
-                        }
-                        val notifPct = if (isBulk) {
-                            (surahFracDone * 100).toInt().coerceIn(0, 100)
-                        } else {
-                            pctDone
-                        }
-                        val subtitle = "$reciterName • Ayah $ayah/$versesCount"
-                        val notif = buildProgressNotification(
-                            notifId = NOTIF_ID_AUDIO,
-                            title = title,
-                            subtitle = subtitle,
-                            progressPercent = notifPct,
-                            indeterminate = false,
-                            cancelAction = ACTION_CANCEL_AUDIO,
-                            target = "audio"
-                        )
-                        promoteOrUpdateSlot(NOTIF_ID_AUDIO, notif)
+
+                    if (audioCancelled.get()) {
+                        throw DownloadCancelledException()
+                    }
+                    firstError.get()?.let { throw it }
+                } else {
+                    updateAudioState {
+                        it["progress"] = 1.0
+                        it["downloadedAyahs"] = versesCount
+                        it["totalAyahs"] = versesCount
                     }
                 }
 
@@ -903,7 +1063,9 @@ class QuranDownloadService : Service() {
                 )
             }
         } finally {
-            activeAudioConn = null
+            val conns = activeAudioConns.toList()
+            activeAudioConns.clear()
+            conns.forEach { disconnectQuietly(it) }
             quietDelete(jobFile)
             audioRunning.set(false)
             releaseSlot(NOTIF_ID_AUDIO)
@@ -1121,6 +1283,77 @@ class QuranDownloadService : Service() {
         setupWatchdogRunnable = null
     }
 
+    private fun downloadAudioAyahAdaptive(
+        url: String,
+        destFile: File,
+        tempFile: File,
+        throttle: AudioDownloadThrottle,
+        cancelFlag: AtomicBoolean,
+        maxAttempts: Int,
+        onProgress: (Long, Long) -> Unit
+    ) {
+        var lastException: Exception? = null
+        for (attempt in 1..maxAttempts) {
+            if (cancelFlag.get()) throw DownloadCancelledException()
+            var trackedConn: HttpURLConnection? = null
+            throttle.acquireSlot(cancelFlag)
+            try {
+                downloadToFileWithRedirects(
+                    initialUrl = url,
+                    partFile = tempFile,
+                    cancelFlag = cancelFlag,
+                    connSetter = { conn ->
+                        trackedConn?.let { activeAudioConns.remove(it) }
+                        trackedConn = conn
+                        if (conn != null) {
+                            activeAudioConns.add(conn)
+                        }
+                    },
+                    keepAlivePool = true,
+                    onProgress = onProgress
+                )
+                if (!tempFile.exists() || tempFile.length() <= 0L) {
+                    throw IOException("Downloaded file is empty")
+                }
+                if (destFile.exists()) {
+                    destFile.delete()
+                }
+                if (!tempFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    tempFile.delete()
+                }
+                throttle.onSuccess()
+                return
+            } catch (e: DownloadCancelledException) {
+                quietDelete(tempFile)
+                throw e
+            } catch (e: RateLimitedException) {
+                quietDelete(tempFile)
+                lastException = e
+                throttle.onRateLimited(e.retryAfterMs)
+            } catch (e: HttpStatusException) {
+                quietDelete(tempFile)
+                lastException = e
+                if (e.code == 404 || e.code == 410) {
+                    throw e
+                }
+                if (attempt < maxAttempts) {
+                    sleepCancelAware(500L * attempt, cancelFlag)
+                }
+            } catch (e: Exception) {
+                quietDelete(tempFile)
+                lastException = e
+                if (attempt < maxAttempts) {
+                    sleepCancelAware(500L * attempt, cancelFlag)
+                }
+            } finally {
+                trackedConn?.let { activeAudioConns.remove(it) }
+                throttle.releaseSlot()
+            }
+        }
+        throw lastException ?: IOException("Failed to download $url")
+    }
+
     private fun downloadSingleWithRetry(
         url: String,
         destFile: File,
@@ -1222,11 +1455,13 @@ class QuranDownloadService : Service() {
         partFile: File,
         cancelFlag: AtomicBoolean,
         connSetter: (HttpURLConnection?) -> Unit,
+        keepAlivePool: Boolean = false,
         onProgress: (Long, Long) -> Unit
     ) {
         var currentUrl = initialUrl
         var redirects = 0
         var conn: HttpURLConnection? = null
+        var completedCleanly = false
 
         try {
             while (true) {
@@ -1237,6 +1472,10 @@ class QuranDownloadService : Service() {
                     readTimeout = 90_000
                     requestMethod = "GET"
                     setRequestProperty("Accept-Encoding", "identity")
+                    if (keepAlivePool) {
+                        setRequestProperty("User-Agent", "AlQuranApp/4.5 (Android)")
+                        setRequestProperty("Connection", "keep-alive")
+                    }
                 }
                 conn = connection
                 connSetter(connection)
@@ -1256,8 +1495,21 @@ class QuranDownloadService : Service() {
                     continue
                 }
 
+                if (code == 429 || code == 503 || code == 403) {
+                    val retryAfterMs = parseRetryAfterMs(connection.getHeaderField("Retry-After"))
+                    try {
+                        connection.errorStream?.close()
+                    } catch (_: Exception) {
+                    }
+                    throw RateLimitedException(code, retryAfterMs)
+                }
+
                 if (code !in 200..299) {
-                    throw IOException("HTTP $code while downloading $currentUrl")
+                    try {
+                        connection.errorStream?.close()
+                    } catch (_: Exception) {
+                    }
+                    throw HttpStatusException(code, "HTTP $code while downloading $currentUrl")
                 }
 
                 val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1281,16 +1533,21 @@ class QuranDownloadService : Service() {
                             totalRead += read
                             onProgress(totalRead, totalBytes)
                         }
-                        output.fd.sync()
+                        if (!keepAlivePool) {
+                            output.fd.sync()
+                        }
                     }
                 }
+                completedCleanly = true
                 return
             }
         } finally {
             connSetter(null)
-            try {
-                conn?.disconnect()
-            } catch (_: Exception) {
+            if (!keepAlivePool || !completedCleanly || cancelFlag.get()) {
+                try {
+                    conn?.disconnect()
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -1449,7 +1706,8 @@ class QuranDownloadService : Service() {
         progressPercent: Int,
         indeterminate: Boolean,
         cancelAction: String?,
-        target: String
+        target: String,
+        cancelExtraId: String? = null
     ): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
@@ -1471,6 +1729,10 @@ class QuranDownloadService : Service() {
         if (cancelAction != null) {
             val cancelIntent = Intent(this, QuranDownloadService::class.java).apply {
                 action = cancelAction
+                if (cancelExtraId != null) {
+                    data = Uri.parse("quran://cancel/$cancelExtraId")
+                    putExtra(EXTRA_MUSHAF_ID, cancelExtraId)
+                }
             }
             val cancelPendingIntent = PendingIntent.getService(
                 this,
@@ -1551,6 +1813,12 @@ class QuranDownloadService : Service() {
         }
     }
 
+    private fun cancelActiveAudioConnections() {
+        val conns = activeAudioConns.toList()
+        activeAudioConns.clear()
+        conns.forEach { disconnectQuietly(it) }
+    }
+
     private fun disconnectQuietly(conn: HttpURLConnection?) {
         if (conn == null) return
         executor.execute {
@@ -1575,5 +1843,160 @@ class QuranDownloadService : Service() {
         return String.format(Locale.US, "%.1f MB", mb)
     }
 
+    private fun parseRetryAfterMs(header: String?): Long? {
+        val raw = header?.trim() ?: return null
+        val seconds = raw.toLongOrNull() ?: return null
+        return (seconds * 1000L).coerceIn(1_000L, 60_000L)
+    }
+
+    private fun sleepCancelAware(durationMs: Long, cancelFlag: AtomicBoolean) {
+        if (durationMs <= 0L) return
+        val end = System.currentTimeMillis() + durationMs
+        while (true) {
+            if (cancelFlag.get()) throw DownloadCancelledException()
+            val remaining = end - System.currentTimeMillis()
+            if (remaining <= 0L) return
+            try {
+                Thread.sleep(remaining.coerceAtMost(100L))
+            } catch (_: InterruptedException) {
+                if (cancelFlag.get()) throw DownloadCancelledException()
+            }
+        }
+    }
+
+    private class AudioDownloadThrottle(
+        val maxConcurrency: Int,
+        private val baseIntervalMs: Long,
+        private val jitterMs: Long,
+        private val maxIntervalMs: Long
+    ) {
+        private val gateLock = ReentrantLock()
+        private val slotAvailable = gateLock.newCondition()
+        private var activeLimit = maxConcurrency
+        private var activeSlots = 0
+        private var currentIntervalMs = baseIntervalMs
+        private var nextAllowedMs = 0L
+        private var blockedUntilMs = 0L
+        private var rateLimitStreak = 0
+        private var consecutiveSuccesses = 0
+
+        fun acquireSlot(cancelFlag: AtomicBoolean) {
+            var sleepMs = 0L
+            gateLock.withLock {
+                while (activeSlots >= activeLimit) {
+                    if (cancelFlag.get()) throw DownloadCancelledException()
+                    try {
+                        slotAvailable.await(120L, TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        if (cancelFlag.get()) throw DownloadCancelledException()
+                    }
+                }
+                if (cancelFlag.get()) throw DownloadCancelledException()
+                val now = System.currentTimeMillis()
+                val targetStart = maxOf(now, nextAllowedMs, blockedUntilMs)
+                val jitter = if (jitterMs > 0L) {
+                    ThreadLocalRandom.current().nextLong(jitterMs + 1L)
+                } else {
+                    0L
+                }
+                nextAllowedMs = targetStart + currentIntervalMs + jitter
+                sleepMs = (targetStart - now).coerceAtLeast(0L)
+                activeSlots++
+            }
+            if (sleepMs > 0L) {
+                try {
+                    val end = System.currentTimeMillis() + sleepMs
+                    while (true) {
+                        if (cancelFlag.get()) throw DownloadCancelledException()
+                        val remaining = end - System.currentTimeMillis()
+                        if (remaining <= 0L) break
+                        Thread.sleep(remaining.coerceAtMost(100L))
+                    }
+                } catch (t: Throwable) {
+                    releaseSlot()
+                    if (t is InterruptedException) {
+                        throw DownloadCancelledException()
+                    }
+                    throw t
+                }
+            }
+        }
+
+        fun releaseSlot() {
+            gateLock.withLock {
+                if (activeSlots > 0) activeSlots--
+                slotAvailable.signalAll()
+            }
+        }
+
+        fun onRateLimited(retryAfterMs: Long?) {
+            gateLock.withLock {
+                rateLimitStreak++
+                activeLimit = maxOf(1, activeLimit / 2)
+                currentIntervalMs = minOf(maxIntervalMs, maxOf(currentIntervalMs * 2L, 350L))
+                val expBackoff = minOf(
+                    30_000L,
+                    2_000L * (1L shl (rateLimitStreak - 1).coerceAtMost(4))
+                )
+                val backoffMs = if (retryAfterMs != null && retryAfterMs > 0L) {
+                    maxOf(retryAfterMs, expBackoff).coerceIn(1_500L, 60_000L)
+                } else {
+                    expBackoff + ThreadLocalRandom.current().nextLong(500L)
+                }
+                blockedUntilMs = maxOf(blockedUntilMs, System.currentTimeMillis() + backoffMs)
+                nextAllowedMs = maxOf(nextAllowedMs, blockedUntilMs)
+                consecutiveSuccesses = 0
+                slotAvailable.signalAll()
+            }
+        }
+
+        fun onSuccess() {
+            gateLock.withLock {
+                rateLimitStreak = 0
+                consecutiveSuccesses++
+                if (consecutiveSuccesses >= 20) {
+                    consecutiveSuccesses = 0
+                    currentIntervalMs = maxOf(baseIntervalMs, (currentIntervalMs * 3L) / 4L)
+                    if (currentIntervalMs <= baseIntervalMs && activeLimit < maxConcurrency) {
+                        activeLimit++
+                        slotAvailable.signalAll()
+                    }
+                }
+            }
+        }
+
+        companion object {
+            fun forBaseUrl(baseUrl: String): AudioDownloadThrottle {
+                val host = try {
+                    Uri.parse(baseUrl).host?.lowercase(Locale.US) ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+                val isFastCdn = host == "verses.quran.foundation" ||
+                    host == "mirrors.quranicaudio.com" ||
+                    host == "cdn.islamic.network" ||
+                    host == "download.quranicaudio.com"
+                return if (isFastCdn) {
+                    AudioDownloadThrottle(
+                        maxConcurrency = 5,
+                        baseIntervalMs = 25L,
+                        jitterMs = 25L,
+                        maxIntervalMs = 1_000L
+                    )
+                } else {
+                    AudioDownloadThrottle(
+                        maxConcurrency = 3,
+                        baseIntervalMs = 150L,
+                        jitterMs = 75L,
+                        maxIntervalMs = 2_000L
+                    )
+                }
+            }
+        }
+    }
+
     private class DownloadCancelledException : Exception()
+    private class RateLimitedException(val code: Int, val retryAfterMs: Long?) :
+        IOException("HTTP $code rate limited")
+    private class HttpStatusException(val code: Int, message: String) : IOException(message)
 }

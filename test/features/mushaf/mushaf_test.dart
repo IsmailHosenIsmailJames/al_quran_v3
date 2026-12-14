@@ -300,6 +300,19 @@ void main() {
         expect(cubit.state.isDownloading, isTrue);
         expect(cubit.state.downloadProgress, closeTo(0.35, 0.001));
 
+        // Events for other Mushaf types (e.g. indopak) must not affect Uthmani MushafCubit
+        bg.controller.add(
+          const MushafDownloadSnapshot(
+            mushafId: "indopak",
+            status: "failed",
+            progress: 0.0,
+            error: "other mushaf failure",
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(cubit.state.isDownloading, isTrue);
+        expect(cubit.state.hasError, isFalse);
+
         bg.controller.add(
           const MushafDownloadSnapshot(
             status: "extracting",
@@ -499,9 +512,9 @@ void main() {
     );
   });
 
-  group("MushafBottomBar Scrubbing & Layout Tests", () {
+  group("MushafBottomBar Layout & Navigation Tests", () {
     testWidgets(
-      "renders without overflow at 360px and commits slider page changes cleanly",
+      "renders compactly at 360px without linear slider and triggers Next/Jump actions",
       (tester) async {
         tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1.0;
@@ -512,7 +525,8 @@ void main() {
         await ThemeFunctions.initThemeFunction();
         final themeCubit = ThemeCubit();
         final languageCubit = LanguageCubit(null);
-        final committedPages = <int>[];
+        int nextCalls = 0;
+        int jumpCalls = 0;
 
         await tester.pumpWidget(
           MultiBlocProvider(
@@ -528,10 +542,10 @@ void main() {
                 bottomNavigationBar: MushafBottomBar(
                   currentPage: 100,
                   isUiVisible: true,
-                  onPageChanged: committedPages.add,
-                  onNextPage: () {},
+                  onPageChanged: (_) {},
+                  onNextPage: () => nextCalls++,
                   onPrevPage: () {},
-                  onJumpPressed: () {},
+                  onJumpPressed: () => jumpCalls++,
                 ),
               ),
             ),
@@ -541,16 +555,13 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text("Page 100"), findsOneWidget);
+        expect(find.byType(Slider), findsNothing);
 
-        final Slider slider = tester.widget(find.byType(Slider));
-        slider.onChanged?.call(250);
+        await tester.tap(find.text("Next"));
+        await tester.tap(find.text("Page 100"));
         await tester.pump();
-        expect(find.text("Page 250"), findsOneWidget);
-        expect(committedPages, isEmpty);
-
-        slider.onChangeEnd?.call(250);
-        await tester.pump();
-        expect(committedPages, equals([250]));
+        expect(nextCalls, equals(1));
+        expect(jumpCalls, equals(1));
 
         await languageCubit.close();
         await themeCubit.close();

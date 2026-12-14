@@ -53,6 +53,7 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # System-level dependencies.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
+pkg_check_modules(WOFF2DEC QUIET IMPORTED_TARGET libwoff2dec)
 
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
@@ -106,6 +107,21 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endforeach(bundled_library)
+
+if(WOFF2DEC_FOUND)
+  find_library(WOFF2DEC_LIB NAMES woff2dec HINTS ${WOFF2DEC_LIBRARY_DIRS})
+  find_library(WOFF2COMMON_LIB NAMES woff2common HINTS ${WOFF2DEC_LIBRARY_DIRS})
+  foreach(_woff2_lib IN LISTS WOFF2DEC_LIB WOFF2COMMON_LIB)
+    if(_woff2_lib)
+      get_filename_component(_woff2_real "${_woff2_lib}" REALPATH)
+      if(EXISTS "${_woff2_real}")
+        install(FILES "${_woff2_real}"
+          DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+          COMPONENT Runtime)
+      endif()
+    endif()
+  endforeach()
+endif()
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")

@@ -1,7 +1,7 @@
 import "package:hive_ce_flutter/hive_flutter.dart";
 
 /// Supported physical Mushaf layouts in the reader.
-enum MushafType { uthmani, indopak }
+enum MushafType { uthmani, indopak, hafizi, madinah }
 
 /// Persists and resolves the user's preferred Mushaf layout type.
 class MushafTypePreference {
@@ -18,6 +18,8 @@ class MushafTypePreference {
     final box = Hive.box("user");
     final explicit = box.get(selectedMushafTypeKey)?.toString();
     if (explicit == MushafType.indopak.name) return MushafType.indopak;
+    if (explicit == MushafType.hafizi.name) return MushafType.hafizi;
+    if (explicit == MushafType.madinah.name) return MushafType.madinah;
     if (explicit == MushafType.uthmani.name) return MushafType.uthmani;
 
     final scriptType = box.get("selected_quran_script_type")?.toString();

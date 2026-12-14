@@ -1,6 +1,8 @@
 import "dart:math";
 
 class KhatamPlanEntity {
+  static const int minRecommendedDays = 3;
+
   final String id;
   final String title;
   final int totalPages;
@@ -91,6 +93,50 @@ class KhatamPlanEntity {
       startDate: startDate ?? this.startDate,
       targetDate: targetDate ?? this.targetDate,
       isActive: isActive ?? this.isActive,
+    );
+  }
+
+  /// Whether this plan follows the 7-day Manzil Khatam schedule.
+  bool get isSevenDayManzilPlan => totalDays == 7;
+
+  /// Current 1-based day index within the active Khatam plan.
+  int get currentPlanDay => (daysPassed + 1).clamp(1, totalDays);
+
+  /// Factory helper for the Sunnah 7-day Manzil Khatam.
+  factory KhatamPlanEntity.sevenDays({
+    String title = "7-Day Sunnah Khatam (Manzil)",
+    int totalPages = 604,
+  }) {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    return KhatamPlanEntity(
+      id: "khatam_7_${start.millisecondsSinceEpoch}",
+      title: title,
+      totalPages: totalPages,
+      startDate: start,
+      targetDate: start.add(const Duration(days: 6)),
+    );
+  }
+
+  /// Factory helper using inclusive day count (minimum 3 days recommended).
+  factory KhatamPlanEntity.forDurationDays({
+    required String title,
+    required int days,
+    int totalPages = 604,
+    int startPage = 1,
+    int initialCompletedPages = 0,
+  }) {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final safeDays = days.clamp(minRecommendedDays, 365);
+    return KhatamPlanEntity(
+      id: "khatam_${safeDays}_${start.millisecondsSinceEpoch}",
+      title: title,
+      totalPages: totalPages,
+      startPage: startPage,
+      completedPages: initialCompletedPages,
+      startDate: start,
+      targetDate: start.add(Duration(days: safeDays - 1)),
     );
   }
 

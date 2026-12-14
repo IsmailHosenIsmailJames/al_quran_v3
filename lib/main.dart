@@ -9,9 +9,14 @@ import "package:al_quran_v3/src/core/di/injection.dart";
 import "package:al_quran_v3/src/core/services/background_download_service.dart";
 import "package:al_quran_v3/src/features/audio/presentation/screens/audio_download_screen.dart";
 import "package:al_quran_v3/src/features/auth/presentation/cubit/auth_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/hafizi_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/cubit/madinah_mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/setup/data/datasources/setup_local_datasource.dart";
 import "package:al_quran_v3/src/features/setup/presentation/bloc/download_cubit.dart";
 import "package:al_quran_v3/src/features/sync/data/services/cloud_sync_service.dart";
@@ -330,6 +335,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       if (getIt.isRegistered<MushafCubit>()) {
         getIt<MushafCubit>().syncFromBackground();
       }
+      if (getIt.isRegistered<IndoPakMushafCubit>()) {
+        getIt<IndoPakMushafCubit>().syncFromBackground();
+      }
+      if (getIt.isRegistered<HafiziMushafCubit>()) {
+        getIt<HafiziMushafCubit>().syncFromBackground();
+      }
+      if (getIt.isRegistered<MadinahMushafCubit>()) {
+        getIt<MadinahMushafCubit>().syncFromBackground();
+      }
       if (getIt.isRegistered<AudioDownloadCubit>()) {
         getIt<AudioDownloadCubit>().syncFromBackground();
       }
@@ -377,6 +391,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         if (getIt.isRegistered<MushafCubit>()) {
           getIt<MushafCubit>().syncFromBackground();
         }
+        if (getIt.isRegistered<IndoPakMushafCubit>()) {
+          getIt<IndoPakMushafCubit>().syncFromBackground();
+        }
+        if (getIt.isRegistered<HafiziMushafCubit>()) {
+          getIt<HafiziMushafCubit>().syncFromBackground();
+        }
+        if (getIt.isRegistered<MadinahMushafCubit>()) {
+          getIt<MadinahMushafCubit>().syncFromBackground();
+        }
         if (getIt.isRegistered<AudioDownloadCubit>()) {
           getIt<AudioDownloadCubit>().syncFromBackground();
         }
@@ -403,6 +426,21 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       if (!isSetupComplete()) return;
       navState.push(
         MaterialPageRoute(builder: (_) => const KfgqpcV4LayoutScreen()),
+      );
+    } else if (target == "mushaf:indopak") {
+      if (!isSetupComplete()) return;
+      navState.push(
+        MaterialPageRoute(builder: (_) => const IndopakMushafScreen()),
+      );
+    } else if (target == "mushaf:hafizi") {
+      if (!isSetupComplete()) return;
+      navState.push(
+        MaterialPageRoute(builder: (_) => const HafiziMushafScreen()),
+      );
+    } else if (target == "mushaf:madinah") {
+      if (!isSetupComplete()) return;
+      navState.push(
+        MaterialPageRoute(builder: (_) => const MadinahMushafScreen()),
       );
     } else if (target == "audio") {
       if (!isSetupComplete()) return;
@@ -466,6 +504,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         BlocProvider(create: (context) => getIt<AudioDownloadCubit>()),
         BlocProvider(create: (context) => getIt<MushafCubit>()),
         BlocProvider(create: (context) => getIt<IndoPakMushafCubit>()),
+        BlocProvider(create: (context) => getIt<HafiziMushafCubit>()),
+        BlocProvider(create: (context) => getIt<MadinahMushafCubit>()),
         BlocProvider(create: (context) => getIt<DownloadCubit>()),
         BlocProvider(create: (context) => getIt<AudioLoopCubit>()),
         BlocProvider(create: (context) => getIt<AyahToHighlight>()),

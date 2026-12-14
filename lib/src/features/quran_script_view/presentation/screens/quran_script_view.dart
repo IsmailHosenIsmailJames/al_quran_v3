@@ -11,8 +11,10 @@ import "package:al_quran_v3/src/features/audio/presentation/widgets/audio_contro
 import "package:al_quran_v3/src/features/home/presentation/cubit/quran_history_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/kfgqpc_v4_layout_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/get_translation_with_word_by_word.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/navigation_info_model.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
@@ -1139,9 +1141,18 @@ class _QuranScriptViewState extends State<QuranScriptView> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (context) => type == MushafType.indopak
-            ? IndopakMushafScreen(initialPage: page, autoDownload: true)
-            : KfgqpcV4LayoutScreen(initialPage: page, autoDownload: true),
+        builder: (context) {
+          switch (type) {
+            case MushafType.indopak:
+              return IndopakMushafScreen(initialPage: page, autoDownload: true);
+            case MushafType.hafizi:
+              return HafiziMushafScreen(initialPage: page, autoDownload: true);
+            case MushafType.madinah:
+              return MadinahMushafScreen(initialPage: page, autoDownload: true);
+            case MushafType.uthmani:
+              return KfgqpcV4LayoutScreen(initialPage: page, autoDownload: true);
+          }
+        },
       ),
     );
   }

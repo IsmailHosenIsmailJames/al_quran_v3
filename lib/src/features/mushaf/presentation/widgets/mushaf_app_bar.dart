@@ -22,6 +22,14 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
   final MushafType mushafType;
   final ValueChanged<MushafType>? onSwitchMushafType;
   final VoidCallback? onOpenMushafList;
+  final bool? isDualPageSpread;
+  final VoidCallback? onToggleDualPageSpread;
+  final bool? isVerticalScroll;
+  final VoidCallback? onToggleVerticalScroll;
+  final double? zoomScale;
+  final VoidCallback? onZoomIn;
+  final VoidCallback? onZoomOut;
+  final VoidCallback? onZoomReset;
 
   const MushafAppBar({
     super.key,
@@ -36,6 +44,14 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.mushafType = MushafType.uthmani,
     this.onSwitchMushafType,
     this.onOpenMushafList,
+    this.isDualPageSpread,
+    this.onToggleDualPageSpread,
+    this.isVerticalScroll,
+    this.onToggleVerticalScroll,
+    this.zoomScale,
+    this.onZoomIn,
+    this.onZoomOut,
+    this.onZoomReset,
   });
 
   @override
@@ -67,6 +83,9 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
       currentPage,
       mushafType,
     );
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final bool isDesktop = screenWidth >= 760;
+    final bool isWideDesktop = screenWidth >= 980;
 
     return AnimatedCrossFade(
       firstChild: Container(
@@ -91,12 +110,17 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
         ),
         child: SafeArea(
           bottom: false,
-          child: SizedBox(
-            height: kToolbarHeight + 4,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4.0),
-              child: Row(
-                children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1280),
+              child: SizedBox(
+                height: kToolbarHeight + 4,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isDesktop ? 12.0 : 4.0,
+                  ),
+                  child: Row(
+                    children: [
                   IconButton(
                     icon: const Icon(FluentIcons.chevron_left_24_filled),
                     tooltip: l10n.back,
@@ -148,16 +172,31 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                               ],
                             ),
                             const Gap(1),
-                            Text(
-                              "${l10n.juz} ${_localizedOrAscii(context, pageDetails.juzNumber)} • ${l10n.page} ${_localizedOrAscii(context, currentPage)}/${_localizedOrAscii(context, totalPages)}",
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: isDark
-                                    ? Colors.grey.shade400
-                                    : Colors.grey.shade600,
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    "${l10n.juz} ${_localizedOrAscii(context, pageDetails.juzNumber)} • ${l10n.page} ${_localizedOrAscii(context, currentPage)}/${_localizedOrAscii(context, totalPages)}",
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: isDark
+                                          ? Colors.grey.shade400
+                                          : Colors.grey.shade600,
+                                    ),
+                                  ),
+                                ),
+                                const Gap(2),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 14,
+                                  color: isDark
+                                      ? Colors.grey.shade400
+                                      : Colors.grey.shade600,
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -186,6 +225,14 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                         } else if (mode == "mushaf_indopak" &&
                             mushafType != MushafType.indopak) {
                           onSwitchMushafType?.call(MushafType.indopak);
+                        } else if (mode == "mushaf_hafizi" &&
+                            mushafType != MushafType.hafizi) {
+                          onSwitchMushafType?.call(MushafType.hafizi);
+                        } else if (mode == "mushaf_madinah" &&
+                            mushafType != MushafType.madinah) {
+                          onSwitchMushafType?.call(MushafType.madinah);
+                        } else if (mode == "toggle_scroll_axis") {
+                          onToggleVerticalScroll?.call();
                         }
                       },
                       itemBuilder: (context) => [
@@ -264,7 +311,7 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                               const Gap(10),
                               Expanded(
                                 child: Text(
-                                  "${l10n.mushaf} (${l10n.quranScriptIndopak} • 13-Line)",
+                                  "Indopak 13 Line",
                                   style: TextStyle(
                                     fontWeight: mushafType == MushafType.indopak
                                         ? FontWeight.w700
@@ -284,7 +331,214 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                             ],
                           ),
                         ),
+                        PopupMenuItem<String>(
+                          value: "mushaf_hafizi",
+                          child: Row(
+                            children: [
+                              Icon(
+                                mushafType == MushafType.hafizi
+                                    ? FluentIcons.book_open_24_filled
+                                    : FluentIcons.book_open_24_regular,
+                                size: 18,
+                                color: mushafType == MushafType.hafizi
+                                    ? themeState.primary
+                                    : null,
+                              ),
+                              const Gap(10),
+                              Expanded(
+                                child: Text(
+                                  "Indopak 15 Line",
+                                  style: TextStyle(
+                                    fontWeight: mushafType == MushafType.hafizi
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: mushafType == MushafType.hafizi
+                                        ? themeState.primary
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              if (mushafType == MushafType.hafizi)
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: themeState.primary,
+                                ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          value: "mushaf_madinah",
+                          child: Row(
+                            children: [
+                              Icon(
+                                mushafType == MushafType.madinah
+                                    ? FluentIcons.book_open_24_filled
+                                    : FluentIcons.book_open_24_regular,
+                                size: 18,
+                                color: mushafType == MushafType.madinah
+                                    ? themeState.primary
+                                    : null,
+                              ),
+                              const Gap(10),
+                              Expanded(
+                                child: Text(
+                                  "Madinah Mushaf",
+                                  style: TextStyle(
+                                    fontWeight: mushafType == MushafType.madinah
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: mushafType == MushafType.madinah
+                                        ? themeState.primary
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              if (mushafType == MushafType.madinah)
+                                Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: themeState.primary,
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (onToggleVerticalScroll != null) ...[
+                          const PopupMenuDivider(),
+                          PopupMenuItem<String>(
+                            value: "toggle_scroll_axis",
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isVerticalScroll == true
+                                      ? Icons.swap_horiz_rounded
+                                      : Icons.swap_vert_rounded,
+                                  size: 18,
+                                  color: themeState.primary,
+                                ),
+                                const Gap(10),
+                                Expanded(
+                                  child: Text(
+                                    isVerticalScroll == true
+                                        ? "Horizontal Pages"
+                                        : "Vertical Scroll",
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
+                    ),
+                  if (isDesktop && onToggleVerticalScroll != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Tooltip(
+                        message: isVerticalScroll == true
+                            ? "Switch to Horizontal Pages"
+                            : "Switch to Vertical Scroll",
+                        child: IconButton(
+                          icon: Icon(
+                            isVerticalScroll == true
+                                ? Icons.swap_vert_rounded
+                                : Icons.swap_horiz_rounded,
+                            size: 20,
+                            color: isVerticalScroll == true
+                                ? themeState.primary
+                                : null,
+                          ),
+                          onPressed: onToggleVerticalScroll,
+                        ),
+                      ),
+                    ),
+                  if (isWideDesktop &&
+                      isVerticalScroll != true &&
+                      onToggleDualPageSpread != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Tooltip(
+                        message: isDualPageSpread == true
+                            ? "Single Page View"
+                            : "2-Page Book Spread",
+                        child: IconButton(
+                          icon: Icon(
+                            isDualPageSpread == true
+                                ? FluentIcons.book_open_24_filled
+                                : FluentIcons.document_one_page_24_regular,
+                            size: 20,
+                            color: isDualPageSpread == true
+                                ? themeState.primary
+                                : null,
+                          ),
+                          onPressed: onToggleDualPageSpread,
+                        ),
+                      ),
+                    ),
+                  if (isDesktop && (onZoomIn != null || onZoomOut != null))
+                    Container(
+                      margin: const EdgeInsets.only(right: 6),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : Colors.grey.shade300,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            constraints: const BoxConstraints(
+                              minWidth: 30,
+                              minHeight: 30,
+                            ),
+                            padding: EdgeInsets.zero,
+                            tooltip: "Zoom Out (-)",
+                            icon: const Icon(
+                              FluentIcons.zoom_out_20_regular,
+                              size: 16,
+                            ),
+                            onPressed: onZoomOut,
+                          ),
+                          InkWell(
+                            onTap: onZoomReset,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                "${((zoomScale ?? 1.0) * 100).round()}%",
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.grey.shade200
+                                      : Colors.grey.shade800,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            constraints: const BoxConstraints(
+                              minWidth: 30,
+                              minHeight: 30,
+                            ),
+                            padding: EdgeInsets.zero,
+                            tooltip: "Zoom In (+)",
+                            icon: const Icon(
+                              FluentIcons.zoom_in_20_regular,
+                              size: 16,
+                            ),
+                            onPressed: onZoomIn,
+                          ),
+                        ],
+                      ),
                     ),
                   IconButton(
                     icon: const Icon(
@@ -304,6 +558,8 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                         onDeletePressed();
                       } else if (val == "jump") {
                         onJumpPressed();
+                      } else if (val == "toggle_scroll_axis") {
+                        onToggleVerticalScroll?.call();
                       } else if (val == "mushaf_list") {
                         onOpenMushafList?.call();
                       } else if (val.startsWith("theme:") &&
@@ -332,6 +588,29 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
                           ],
                         ),
                       ),
+                      if (onToggleVerticalScroll != null)
+                        PopupMenuItem<String>(
+                          value: "toggle_scroll_axis",
+                          child: Row(
+                            children: [
+                              Icon(
+                                isVerticalScroll == true
+                                    ? Icons.swap_horiz_rounded
+                                    : Icons.swap_vert_rounded,
+                                size: 18,
+                                color: themeState.primary,
+                              ),
+                              const Gap(10),
+                              Expanded(
+                                child: Text(
+                                  isVerticalScroll == true
+                                      ? "Scroll: Vertical (Switch to Horizontal)"
+                                      : "Scroll: Horizontal (Switch to Vertical)",
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (onThemeSelected != null) ...[
                         const PopupMenuDivider(),
                         ...<({String id, String label, Color swatch})>[
@@ -448,6 +727,8 @@ class MushafAppBar extends StatelessWidget implements PreferredSizeWidget {
           ),
         ),
       ),
+    ),
+  ),
       secondChild: const SizedBox.shrink(),
       crossFadeState: isUiVisible
           ? CrossFadeState.showFirst

@@ -65,7 +65,7 @@ class AutoScrollFloatingHud extends StatelessWidget {
       child: Align(
         alignment: Alignment.bottomLeft,
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 16, left: 16),
+          padding: const EdgeInsets.only(bottom: 12, left: 16),
           child: AnimatedSlide(
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeInOutCubic,
@@ -137,7 +137,7 @@ class AutoScrollFloatingHud extends StatelessWidget {
       child: Align(
         alignment: Alignment.bottomCenter,
         child: Container(
-          margin: const EdgeInsets.only(bottom: 20, left: 16, right: 16),
+          margin: const EdgeInsets.only(bottom: 12, left: 16, right: 16),
           constraints: const BoxConstraints(maxWidth: 420),
           decoration: BoxDecoration(
             color: isDark
@@ -272,7 +272,9 @@ class AutoScrollFloatingHud extends StatelessWidget {
                           const Gap(1.5),
                           Text(
                             state.currentAyahKey != null
-                                ? "Ayah ${state.currentAyahKey}"
+                                ? (state.currentAyahKey!.contains(":")
+                                      ? "Ayah ${state.currentAyahKey}"
+                                      : state.currentAyahKey!)
                                 : "Reading",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

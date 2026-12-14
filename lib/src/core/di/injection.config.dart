@@ -102,8 +102,12 @@ import 'package:al_quran_v3/src/features/location/presentation/cubit/manual_loca
     as _i288;
 import 'package:al_quran_v3/src/features/location/presentation/models/location_data_qibla_data_state.dart'
     as _i15;
+import 'package:al_quran_v3/src/features/mushaf/data/datasources/hafizi_mushaf_datasource.dart'
+    as _i462;
 import 'package:al_quran_v3/src/features/mushaf/data/datasources/indopak_mushaf_datasource.dart'
     as _i465;
+import 'package:al_quran_v3/src/features/mushaf/data/datasources/madinah_mushaf_datasource.dart'
+    as _i160;
 import 'package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_local_datasource.dart'
     as _i187;
 import 'package:al_quran_v3/src/features/mushaf/data/datasources/mushaf_remote_datasource.dart'
@@ -114,8 +118,12 @@ import 'package:al_quran_v3/src/features/mushaf/domain/repositories/i_mushaf_rep
     as _i318;
 import 'package:al_quran_v3/src/features/mushaf/domain/usecases/mushaf_usecases.dart'
     as _i1044;
+import 'package:al_quran_v3/src/features/mushaf/presentation/cubit/hafizi_mushaf_cubit.dart'
+    as _i785;
 import 'package:al_quran_v3/src/features/mushaf/presentation/cubit/indopak_mushaf_cubit.dart'
     as _i284;
+import 'package:al_quran_v3/src/features/mushaf/presentation/cubit/madinah_mushaf_cubit.dart'
+    as _i836;
 import 'package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart'
     as _i852;
 import 'package:al_quran_v3/src/features/prayer_time/data/datasources/prayer_time_calculator_datasource.dart'
@@ -255,7 +263,7 @@ import 'package:al_quran_v3/src/features/tafsir/domain/repositories/i_tafsir_rep
 import 'package:al_quran_v3/src/features/tafsir/domain/usecases/get_tafsir_usecase.dart'
     as _i663;
 import 'package:al_quran_v3/src/features/tajweed_guide/data/datasources/tajweed_guide_local_data_source.dart'
-    as _i462;
+    as _i463;
 import 'package:al_quran_v3/src/features/tajweed_guide/data/repositories/tajweed_guide_repository_impl.dart'
     as _i1041;
 import 'package:al_quran_v3/src/features/tajweed_guide/domain/repositories/tajweed_guide_repository.dart'
@@ -263,7 +271,7 @@ import 'package:al_quran_v3/src/features/tajweed_guide/domain/repositories/tajwe
 import 'package:al_quran_v3/src/features/tajweed_guide/domain/usecases/get_tajweed_rules_usecase.dart'
     as _i33;
 import 'package:al_quran_v3/src/features/tajweed_guide/presentation/cubit/tajweed_guide_cubit.dart'
-    as _i463;
+    as _i464;
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
 
@@ -313,8 +321,14 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i151.HistoryLocalDataSource(),
     );
     gh.lazySingleton<_i364.QuickAccessCubit>(() => _i364.QuickAccessCubit());
+    gh.lazySingleton<_i462.HafiziMushafDataSource>(
+      () => _i462.HafiziMushafDataSource(),
+    );
     gh.lazySingleton<_i465.IndoPakMushafDataSource>(
       () => _i465.IndoPakMushafDataSource(),
+    );
+    gh.lazySingleton<_i160.MadinahMushafDataSource>(
+      () => _i160.MadinahMushafDataSource(),
     );
     gh.lazySingleton<_i187.MushafLocalDataSource>(
       () => _i187.MushafLocalDataSource(),
@@ -387,8 +401,8 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i405.SearchQuranUseCase>(
       () => _i405.SearchQuranUseCase(gh<_i656.QuranSearchDataSource>()),
     );
-    gh.lazySingleton<_i462.TajweedGuideLocalDataSource>(
-      () => _i462.TajweedGuideLocalDataSourceImpl(),
+    gh.lazySingleton<_i463.TajweedGuideLocalDataSource>(
+      () => _i463.TajweedGuideLocalDataSourceImpl(),
     );
     gh.lazySingleton<_i502.IQuranResourcesRepository>(
       () => _i456.QuranResourcesRepositoryImpl(
@@ -401,6 +415,12 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i924.LocationLocalDataSource>(
       () => _i924.LocationLocalDataSourceImpl(),
+    );
+    gh.lazySingleton<_i284.IndoPakMushafCubit>(
+      () => _i284.IndoPakMushafCubit(
+        dataSource: gh<_i465.IndoPakMushafDataSource>(),
+        backgroundDownloadService: gh<_i460.BackgroundDownloadService>(),
+      ),
     );
     gh.lazySingleton<_i925.DeleteQuranResourceUseCase>(
       () => _i925.DeleteQuranResourceUseCase(
@@ -448,11 +468,6 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i198.CompassDatasource>(
       () => _i198.CompassDatasourceImpl(),
     );
-    gh.lazySingleton<_i284.IndoPakMushafCubit>(
-      () => _i284.IndoPakMushafCubit(
-        dataSource: gh<_i465.IndoPakMushafDataSource>(),
-      ),
-    );
     gh.lazySingleton<_i169.CollectionsLocalDataSource>(
       () => _i169.CollectionsLocalDataSourceImpl(),
     );
@@ -467,12 +482,18 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i925.DeleteQuranResourceUseCase>(),
       ),
     );
+    gh.lazySingleton<_i785.HafiziMushafCubit>(
+      () => _i785.HafiziMushafCubit(
+        dataSource: gh<_i462.HafiziMushafDataSource>(),
+        backgroundDownloadService: gh<_i460.BackgroundDownloadService>(),
+      ),
+    );
     gh.lazySingleton<_i663.GetTafsirUseCase>(
       () => _i663.GetTafsirUseCase(gh<_i759.ITafsirRepository>()),
     );
     gh.lazySingleton<_i619.TajweedGuideRepository>(
       () => _i1041.TajweedGuideRepositoryImpl(
-        localDataSource: gh<_i462.TajweedGuideLocalDataSource>(),
+        localDataSource: gh<_i463.TajweedGuideLocalDataSource>(),
       ),
     );
     gh.lazySingleton<_i820.StreakCubit>(
@@ -490,6 +511,12 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i1067.LocationRepositoryImpl(
         gh<_i924.LocationLocalDataSource>(),
         gh<_i527.LocationRemoteDataSource>(),
+      ),
+    );
+    gh.lazySingleton<_i836.MadinahMushafCubit>(
+      () => _i836.MadinahMushafCubit(
+        dataSource: gh<_i160.MadinahMushafDataSource>(),
+        backgroundDownloadService: gh<_i460.BackgroundDownloadService>(),
       ),
     );
     gh.lazySingleton<_i723.ISurahInfoRepository>(
@@ -677,8 +704,8 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i979.TriggerAlignmentVibrationUseCase>(),
       ),
     );
-    gh.factory<_i463.TajweedGuideCubit>(
-      () => _i463.TajweedGuideCubit(
+    gh.factory<_i464.TajweedGuideCubit>(
+      () => _i464.TajweedGuideCubit(
         getTajweedRulesUseCase: gh<_i33.GetTajweedRulesUseCase>(),
       ),
     );

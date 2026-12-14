@@ -84,9 +84,7 @@ class MushafRemoteDataSource {
       }
 
       onProgress(0.55, "Extracting Data...");
-      await Isolate.run(
-        () => _extractZipInIsolate(zipFilePath, baseDirPath),
-      );
+      await _runMushafExtractionIsolate(zipFilePath, baseDirPath);
       onProgress(1.0, "Done");
     } on DioException catch (e) {
       if (e.type == DioExceptionType.cancel) {
@@ -147,6 +145,13 @@ class MushafRemoteDataSource {
       );
     }
   }
+}
+
+Future<void> _runMushafExtractionIsolate(
+  String zipFilePath,
+  String baseDirPath,
+) {
+  return Isolate.run(() => _extractZipInIsolate(zipFilePath, baseDirPath));
 }
 
 void _extractZipInIsolate(String zipFilePath, String baseDirPath) {

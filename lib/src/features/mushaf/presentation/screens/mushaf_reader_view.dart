@@ -14,18 +14,26 @@ import "package:al_quran_v3/src/features/mushaf/domain/models/mushaf_type.dart";
 import "package:al_quran_v3/src/features/mushaf/domain/utils/mushaf_page_helper.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_cubit.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/cubit/mushaf_state.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/hafizi_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/indopak_mushaf_screen.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/screens/madinah_mushaf_screen.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/screens/mushaf_download_view.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_app_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_bottom_bar.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_delete_dialog.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_desktop_nav_buttons.dart";
 import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_jump_bottom_sheet.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_native_page_view.dart";
+import "package:al_quran_v3/src/features/mushaf/presentation/widgets/mushaf_vertical_scroll_helper.dart";
 import "package:al_quran_v3/src/features/quran_resources/data/utils/quran_script_function.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/models/script_info.dart";
 import "package:al_quran_v3/src/features/quran_script_view/domain/utils/tajweed_text_preser.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_cubit.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/auto_scroll_state.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/ayah_by_ayah_in_scroll_info_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/cubit/word_playing_state_cubit.dart";
 import "package:al_quran_v3/src/features/quran_script_view/presentation/screens/quran_script_view.dart";
+import "package:al_quran_v3/src/features/quran_script_view/presentation/widgets/auto_scroll/auto_scroll_floating_hud.dart";
 import "package:al_quran_v3/src/features/surah_info/presentation/widgets/surah_info_header_builder.dart";
 import "package:fluentui_system_icons/fluentui_system_icons.dart";
 import "package:flutter/foundation.dart";
@@ -36,16 +44,28 @@ import "package:flutter_inappwebview/flutter_inappwebview.dart";
 import "package:gap/gap.dart";
 import "package:hive_ce_flutter/hive_flutter.dart";
 import "package:material_ui/material_ui.dart";
+import "package:scrollable_positioned_list/scrollable_positioned_list.dart";
 import "package:wakelock_plus/wakelock_plus.dart";
 
-Future<({List<dynamic> pages, String surahNamesJson, List<int> openingSurahs})>
+Future<
+  ({
+    List<dynamic> pages,
+    String surahNamesJson,
+    List<String> surahNamesList,
+    List<int> openingSurahs,
+  })
+>
 _decodeMushafResources(String pagesRaw, String namesRaw) async {
   return Isolate.run(() {
     final pages = jsonDecode(pagesRaw) as List<dynamic>;
+    final names = (jsonDecode(namesRaw) as List<dynamic>)
+        .map((e) => e.toString())
+        .toList();
     final openingSurahs = MushafPageHelper.computePageOpeningSurahNumbers(pages);
     return (
       pages: pages,
       surahNamesJson: namesRaw,
+      surahNamesList: names,
       openingSurahs: openingSurahs,
     );
   });
@@ -82,16 +102,32 @@ class _MushafReaderViewState extends State<MushafReaderView> {
 
   List<dynamic>? _pagesData;
   String? _surahNamesRaw;
+  List<String>? _surahNamesList;
   List<int>? _openingSurahs;
 
   String _themeMode = "auto";
   Timer? _historyDebounceTimer;
   Brightness? _lastBrightness;
+  int? _highlightedWordId;
+  double _nativeZoomScale = 1.0;
+  bool _isVerticalMode = true;
+  bool _isDualPageSpread = true;
+  bool _resourceLoadFailed = false;
+  final ItemScrollController _verticalItemScrollController =
+      ItemScrollController();
+  final ItemPositionsListener _verticalItemPositionsListener =
+      ItemPositionsListener.create();
+  final ScrollOffsetController _verticalScrollOffsetController =
+      ScrollOffsetController();
+  final MushafVerticalAutoScrollDriver _autoScrollDriver =
+      MushafVerticalAutoScrollDriver();
+  AutoScrollCubit? _autoScrollCubit;
 
   @override
   void initState() {
     super.initState();
     _currentPage = widget.initialPage.clamp(1, MushafPageHelper.totalPages);
+    _isVerticalMode = MushafScrollModePreference.isVertical();
     if (Hive.isBoxOpen("user")) {
       final savedTheme = Hive.box("user").get(_themeHiveKey);
       if (savedTheme is String && savedTheme.isNotEmpty) {
@@ -108,6 +144,7 @@ class _MushafReaderViewState extends State<MushafReaderView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _autoScrollCubit ??= MushafVerticalAutoScrollDriver.maybeReadCubit(context);
     final brightness = Theme.brightnessOf(context);
     if (_lastBrightness != null && _lastBrightness != brightness) {
       _applyThemeToWebView(brightness);
@@ -124,7 +161,9 @@ class _MushafReaderViewState extends State<MushafReaderView> {
         MushafPageHelper.totalPages,
       );
       if (safePage != _currentPage) {
-        _currentPage = safePage;
+        setState(() {
+          _currentPage = safePage;
+        });
         _renderCurrentPageInWebView();
       }
     }
@@ -133,11 +172,17 @@ class _MushafReaderViewState extends State<MushafReaderView> {
   @override
   void dispose() {
     _historyDebounceTimer?.cancel();
+    _autoScrollDriver.dispose();
+    if (_autoScrollCubit?.state.isActive == true) {
+      _autoScrollCubit?.deactivate();
+    }
     super.dispose();
   }
 
   Future<void> _prepareMushafResources() async {
-    await MushafLocalDataSource().syncBundledIndexHtml(widget.baseDirPath);
+    if (!kIsWeb && !Platform.isLinux) {
+      await MushafLocalDataSource().syncBundledIndexHtml(widget.baseDirPath);
+    }
     if (!mounted) return;
     setState(() {
       _isHtmlSynced = true;
@@ -153,11 +198,27 @@ class _MushafReaderViewState extends State<MushafReaderView> {
         if (!mounted) return;
         _pagesData = decoded.pages;
         _surahNamesRaw = decoded.surahNamesJson;
+        _surahNamesList = decoded.surahNamesList;
         _openingSurahs = decoded.openingSurahs;
-        _tryInjectInitialPage();
+        if (!kIsWeb && Platform.isLinux) {
+          setState(() {
+            _isWebViewReady = true;
+          });
+        } else {
+          _tryInjectInitialPage();
+        }
+      } else if (!kIsWeb && Platform.isLinux && mounted) {
+        setState(() {
+          _resourceLoadFailed = true;
+        });
       }
     } catch (e) {
       log("Error loading Mushaf resources: $e", name: "MushafReaderView");
+      if (!kIsWeb && Platform.isLinux && mounted) {
+        setState(() {
+          _resourceLoadFailed = true;
+        });
+      }
     }
   }
 
@@ -178,10 +239,12 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     final String namesLiteral = jsonEncode(_surahNamesRaw);
     final String resolvedTheme = _resolveWebTheme(Theme.brightnessOf(context));
 
+    final String scrollModeStr = _isVerticalMode ? "vertical" : "horizontal";
+
     _controller!.evaluateJavascript(
       source:
           "setTheme(${jsonEncode(resolvedTheme)});"
-          "initializePageData($pageJson, $namesLiteral, $_currentPage, $openingSurah);",
+          "initializePageData($pageJson, $namesLiteral, $_currentPage, $openingSurah, ${jsonEncode(scrollModeStr)});",
     );
 
     if (mounted) {
@@ -193,6 +256,12 @@ class _MushafReaderViewState extends State<MushafReaderView> {
 
   void _renderCurrentPageInWebView() {
     if (!_isWebViewReady || _controller == null || _pagesData == null) return;
+    if (_isVerticalMode) {
+      _controller!.evaluateJavascript(
+        source: "jumpToVerticalPage($_currentPage);",
+      );
+      return;
+    }
     final int idx = (_currentPage - 1).clamp(0, _pagesData!.length - 1);
     final String pageJson = jsonEncode(_pagesData![idx]);
     final int openingSurah =
@@ -240,6 +309,35 @@ class _MushafReaderViewState extends State<MushafReaderView> {
           _nextPage();
         } else if (dir == "prev") {
           _prevPage();
+        }
+        return;
+      }
+
+      if (type == "page_changed") {
+        final page = _parseInt(data["page"], _currentPage).clamp(
+          1,
+          MushafPageHelper.totalPages,
+        );
+        if (page != _currentPage && mounted) {
+          _onVisiblePageChanged(page);
+        }
+        return;
+      }
+
+      if (type == "user_touch_scroll") {
+        _autoScrollCubit?.pauseByTouch();
+        return;
+      }
+
+      if (type == "auto_scroll_ended") {
+        _autoScrollCubit?.pause();
+        return;
+      }
+
+      if (type == "fab_visibility") {
+        final visible = data["visible"] == true;
+        if (_autoScrollDriver.isFabVisible != visible && mounted) {
+          setState(() => _autoScrollDriver.isFabVisible = visible);
         }
         return;
       }
@@ -315,18 +413,143 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     }
   }
 
+  void _onVisiblePageChanged(int page) {
+    final safePage = page.clamp(1, MushafPageHelper.totalPages);
+    if (safePage == _currentPage) return;
+    setState(() {
+      _currentPage = safePage;
+      _highlightedWordId = null;
+    });
+    widget.onPageChanged?.call(safePage);
+    _scheduleHistorySave(safePage);
+    if (_isVerticalMode && _autoScrollCubit?.state.isActive == true) {
+      _autoScrollCubit!.updateCurrentIndex(
+        safePage - 1,
+        ayahKey: "Page $safePage",
+      );
+    }
+  }
+
   void _goToPage(int page) {
     if (page < 1 || page > MushafPageHelper.totalPages) return;
     setState(() {
       _currentPage = page;
+      _highlightedWordId = null;
     });
     _renderCurrentPageInWebView();
     widget.onPageChanged?.call(page);
     _scheduleHistorySave(page);
+    if (_isVerticalMode && _autoScrollCubit?.state.isActive == true) {
+      _autoScrollCubit!.updateCurrentIndex(page - 1, ayahKey: "Page $page");
+    }
   }
 
-  void _nextPage() => _goToPage(_currentPage + 1);
-  void _prevPage() => _goToPage(_currentPage - 1);
+  void _toggleScrollMode() {
+    final nextVertical = !_isVerticalMode;
+    if (!nextVertical && _autoScrollCubit?.state.isActive == true) {
+      _stopAutoScroll();
+      _autoScrollCubit?.deactivate();
+    }
+    setState(() {
+      _isVerticalMode = nextVertical;
+      _nativeZoomScale = 1.0;
+    });
+    MushafScrollModePreference.setVertical(nextVertical);
+    if (!Platform.isLinux && _isWebViewReady && _controller != null) {
+      final modeStr = nextVertical ? "vertical" : "horizontal";
+      _controller!.evaluateJavascript(
+        source: "setScrollMode(${jsonEncode(modeStr)}, $_currentPage);",
+      );
+    }
+  }
+
+  void _scrollVerticalBy(double offset) {
+    if (!_isVerticalMode) return;
+    _autoScrollCubit?.pauseByTouch();
+    if (!kIsWeb && Platform.isLinux) {
+      if (_verticalItemScrollController.isAttached) {
+        _verticalScrollOffsetController.animateScroll(
+          offset: offset,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
+    _controller?.evaluateJavascript(
+      source: "window.scrollBy({top: $offset, behavior: 'smooth'});",
+    );
+  }
+
+  void _startAutoScroll() {
+    final cubit =
+        _autoScrollCubit ?? MushafVerticalAutoScrollDriver.maybeReadCubit(context);
+    if (cubit == null) return;
+    cubit.activate(
+      initialAyahKey: "Page $_currentPage",
+      initialIndex: (_currentPage - 1).clamp(0, MushafPageHelper.totalPages - 1),
+    );
+  }
+
+  void _stopAutoScroll() {
+    if (!kIsWeb && Platform.isLinux) {
+      _autoScrollDriver.stopContinuousScroll(
+        itemController: _verticalItemScrollController,
+        offsetController: _verticalScrollOffsetController,
+      );
+    } else if (_isWebViewReady && _controller != null) {
+      _controller!.evaluateJavascript(source: "setAutoScroll(false, 1.0);");
+    }
+  }
+
+  bool get _isSpreadActiveOnCurrentScreen =>
+      !_isVerticalMode &&
+      !kIsWeb &&
+      Platform.isLinux &&
+      _isDualPageSpread &&
+      MediaQuery.sizeOf(context).width >= 980;
+
+  void _nextPage() {
+    if (_isSpreadActiveOnCurrentScreen) {
+      final int rightPage = _currentPage.isOdd
+          ? _currentPage
+          : (_currentPage - 1).clamp(1, MushafPageHelper.totalPages);
+      final int target = (rightPage + 2).clamp(1, MushafPageHelper.totalPages);
+      if (target != _currentPage) _goToPage(target);
+      return;
+    }
+    _goToPage(_currentPage + 1);
+  }
+
+  void _prevPage() {
+    if (_isSpreadActiveOnCurrentScreen) {
+      final int rightPage = _currentPage.isOdd
+          ? _currentPage
+          : (_currentPage - 1).clamp(1, MushafPageHelper.totalPages);
+      final int target = (rightPage - 2).clamp(1, MushafPageHelper.totalPages);
+      if (target != _currentPage) _goToPage(target);
+      return;
+    }
+    _goToPage(_currentPage - 1);
+  }
+
+  void _zoomIn() {
+    setState(() {
+      _nativeZoomScale = (_nativeZoomScale + 0.2).clamp(1.0, 3.0);
+    });
+  }
+
+  void _zoomOut() {
+    setState(() {
+      _nativeZoomScale = (_nativeZoomScale - 0.2).clamp(1.0, 3.0);
+    });
+  }
+
+  void _zoomReset() {
+    setState(() {
+      _nativeZoomScale = 1.0;
+    });
+  }
 
   void _scheduleHistorySave(int page) {
     _historyDebounceTimer?.cancel();
@@ -374,8 +597,26 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            IndopakMushafScreen(initialPage: targetPage, autoDownload: true),
+        builder: (_) {
+          switch (type) {
+            case MushafType.hafizi:
+              return HafiziMushafScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+            case MushafType.madinah:
+              return MadinahMushafScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+            case MushafType.indopak:
+            case MushafType.uthmani:
+              return IndopakMushafScreen(
+                initialPage: targetPage,
+                autoDownload: true,
+              );
+          }
+        },
       ),
     );
   }
@@ -436,7 +677,7 @@ class _MushafReaderViewState extends State<MushafReaderView> {
     final cubit = context.read<MushafCubit>();
     final l10n = AppLocalizations.of(context);
 
-    if (kIsWeb || Platform.isLinux) {
+    if (kIsWeb) {
       return Scaffold(
         backgroundColor: isDark
             ? const Color(0xFF121212)
@@ -484,9 +725,7 @@ class _MushafReaderViewState extends State<MushafReaderView> {
                         FluentIcons.book_open_24_filled,
                         size: 18,
                       ),
-                      label: Text(
-                        "${l10n.mushaf} (${l10n.quranScriptIndopak} • 13-Line)",
-                      ),
+                      label: const Text("Indopak 13 Line"),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => _switchToScriptView(false),
@@ -507,10 +746,46 @@ class _MushafReaderViewState extends State<MushafReaderView> {
       builder: (context, state) {
         final isUiVisible = state.isUiVisible;
 
+        final bool isLinuxNative = !kIsWeb && Platform.isLinux;
+        final bool isDesktopScreen = MediaQuery.sizeOf(context).width >= 760;
+        final autoScrollCubit =
+            _autoScrollCubit ?? MushafVerticalAutoScrollDriver.maybeReadCubit(context);
+
         return CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
             const SingleActivator(LogicalKeyboardKey.arrowLeft): _nextPage,
             const SingleActivator(LogicalKeyboardKey.arrowRight): _prevPage,
+            if (_isVerticalMode) ...{
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  _scrollVerticalBy(120),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  _scrollVerticalBy(-120),
+              const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                  _scrollVerticalBy(420),
+              const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                  _scrollVerticalBy(-420),
+              const SingleActivator(LogicalKeyboardKey.home): () => _goToPage(1),
+              const SingleActivator(LogicalKeyboardKey.end): () =>
+                  _goToPage(MushafPageHelper.totalPages),
+            } else ...{
+              const SingleActivator(LogicalKeyboardKey.pageDown): _nextPage,
+              const SingleActivator(LogicalKeyboardKey.pageUp): _prevPage,
+            },
+            const SingleActivator(LogicalKeyboardKey.escape): () {
+              if (!isUiVisible) cubit.setUiVisibility(true);
+            },
+            const SingleActivator(LogicalKeyboardKey.keyF):
+                cubit.toggleUiVisibility,
+            const SingleActivator(LogicalKeyboardKey.f11):
+                cubit.toggleUiVisibility,
+            if (isLinuxNative) ...{
+              const SingleActivator(LogicalKeyboardKey.equal): _zoomIn,
+              const SingleActivator(LogicalKeyboardKey.numpadAdd): _zoomIn,
+              const SingleActivator(LogicalKeyboardKey.minus): _zoomOut,
+              const SingleActivator(LogicalKeyboardKey.numpadSubtract):
+                  _zoomOut,
+              const SingleActivator(LogicalKeyboardKey.digit0): _zoomReset,
+            },
           },
           child: Focus(
             autofocus: true,
@@ -532,11 +807,129 @@ class _MushafReaderViewState extends State<MushafReaderView> {
                         mushafType: MushafType.uthmani,
                         onSwitchMushafType: _switchToMushafType,
                         onOpenMushafList: _openMushafLibrary,
+                        isVerticalScroll: _isVerticalMode,
+                        onToggleVerticalScroll: _toggleScrollMode,
+                        isDualPageSpread: isLinuxNative
+                            ? _isSpreadActiveOnCurrentScreen
+                            : null,
+                        onToggleDualPageSpread: isLinuxNative
+                            ? () => setState(
+                                () => _isDualPageSpread = !_isDualPageSpread,
+                              )
+                            : null,
+                        zoomScale: isLinuxNative ? _nativeZoomScale : null,
+                        onZoomIn: isLinuxNative ? _zoomIn : null,
+                        onZoomOut: isLinuxNative ? _zoomOut : null,
+                        onZoomReset: isLinuxNative ? _zoomReset : null,
                       ),
                       Expanded(
-                        child: !_isHtmlSynced
-                            ? const SizedBox.shrink()
-                            : Listener(
+                        child: Stack(
+                          children: [
+                            if (isLinuxNative)
+                              (_resourceLoadFailed
+                                  ? Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(24),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              FluentIcons
+                                                  .document_error_24_regular,
+                                              size: 48,
+                                              color: themeState.primary,
+                                            ),
+                                            const Gap(12),
+                                            const Text(
+                                              "Unable to load Mushaf page data.",
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const Gap(12),
+                                            FilledButton.icon(
+                                              onPressed: _handleDeleteData,
+                                              icon: const Icon(
+                                                FluentIcons
+                                                    .arrow_clockwise_24_regular,
+                                                size: 18,
+                                              ),
+                                              label: Text(l10n.retryDownload),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : (_pagesData != null &&
+                                            _surahNamesList != null &&
+                                            _openingSurahs != null
+                                        ? NotificationListener<
+                                            ScrollNotification
+                                          >(
+                                            onNotification: (notification) =>
+                                                _autoScrollDriver
+                                                    .handleScrollNotification(
+                                              notification: notification,
+                                              autoScrollCubit: autoScrollCubit,
+                                              onFabVisibilityChanged: (_) {
+                                                if (mounted) setState(() {});
+                                              },
+                                            ),
+                                            child: MushafNativePageView(
+                                              baseDirPath: widget.baseDirPath,
+                                              pagesData: _pagesData!,
+                                              surahNames: _surahNamesList!,
+                                              openingSurahs: _openingSurahs!,
+                                              currentPage: _currentPage,
+                                              themeMode: _themeMode,
+                                              zoomScale: _nativeZoomScale,
+                                              isVertical: _isVerticalMode,
+                                              isDualPageSpread:
+                                                  _isSpreadActiveOnCurrentScreen,
+                                              highlightedWordId:
+                                                  _highlightedWordId,
+                                              verticalItemScrollController:
+                                                  _verticalItemScrollController,
+                                              verticalItemPositionsListener:
+                                                  _verticalItemPositionsListener,
+                                              verticalScrollOffsetController:
+                                                  _verticalScrollOffsetController,
+                                              onVisiblePageChanged:
+                                                  _onVisiblePageChanged,
+                                              onWordTap: (surah, wordId, page) {
+                                                setState(() {
+                                                  _highlightedWordId = wordId;
+                                                });
+                                                AudioPlayerManager
+                                                    .playWordWithWordId(
+                                                  surah,
+                                                  wordId,
+                                                  page,
+                                                );
+                                              },
+                                              onWordLongPress:
+                                                  (surah, wordId, page) {
+                                                setState(() {
+                                                  _highlightedWordId = wordId;
+                                                });
+                                                _openWordPopup(
+                                                  surah: surah,
+                                                  wordId: wordId,
+                                                  page: page,
+                                                );
+                                              },
+                                              onToggleUi:
+                                                  cubit.toggleUiVisibility,
+                                              onNextPage: _nextPage,
+                                              onPrevPage: _prevPage,
+                                            ),
+                                          )
+                                        : const SizedBox.shrink()))
+                            else if (!_isHtmlSynced)
+                              const SizedBox.shrink()
+                            else
+                              Listener(
                                 onPointerSignal: (event) {
                                   if (Platform.isWindows &&
                                       event is PointerScrollEvent) {
@@ -577,13 +970,16 @@ class _MushafReaderViewState extends State<MushafReaderView> {
                                       ).toString(),
                                     ),
                                   ),
-                                  initialSettings: InAppWebViewSettings(
-                                    javaScriptEnabled: true,
-                                    transparentBackground: false,
-                                    allowFileAccessFromFileURLs: true,
-                                    allowUniversalAccessFromFileURLs: true,
-                                    allowFileAccess: true,
-                                  ),
+                                    initialSettings: InAppWebViewSettings(
+                                      javaScriptEnabled: true,
+                                      transparentBackground: false,
+                                      allowFileAccessFromFileURLs: true,
+                                      allowUniversalAccessFromFileURLs: true,
+                                      allowFileAccess: true,
+                                      supportZoom: true,
+                                      builtInZoomControls: true,
+                                      displayZoomControls: false,
+                                    ),
                                   initialUserScripts:
                                       UnmodifiableListView<UserScript>([
                                         UserScript(
@@ -620,6 +1016,28 @@ document.addEventListener('click', function(e) {
                                         cubit.toggleUiVisibility();
                                       },
                                     );
+                                    controller.addJavaScriptHandler(
+                                      handlerName: "request_page",
+                                      callback: (args) {
+                                        if (args.isEmpty || _pagesData == null) {
+                                          return null;
+                                        }
+                                        final page = _parseInt(args[0], 1).clamp(
+                                          1,
+                                          _pagesData!.length,
+                                        );
+                                        final idx = page - 1;
+                                        final openingSurah =
+                                            (_openingSurahs != null &&
+                                                idx < _openingSurahs!.length)
+                                            ? _openingSurahs![idx]
+                                            : 1;
+                                        return <String, dynamic>{
+                                          "pageData": _pagesData![idx],
+                                          "openingSurah": openingSurah,
+                                        };
+                                      },
+                                    );
                                   },
                                   onLoadStop: (controller, url) async {
                                     _webViewLoadFinished = true;
@@ -639,15 +1057,45 @@ document.addEventListener('click', function(e) {
                                       },
                                 ),
                               ),
+                            if (isDesktopScreen && !_isVerticalMode)
+                              MushafDesktopNavButtons(
+                                isVisible: isUiVisible && _isWebViewReady,
+                                canGoNext:
+                                    _currentPage < MushafPageHelper.totalPages,
+                                canGoPrev: _currentPage > 1,
+                                onNextPage: _nextPage,
+                                onPrevPage: _prevPage,
+                                primaryColor: themeState.primary,
+                                isDark: isDark,
+                              ),
+                            if (_isVerticalMode && _isWebViewReady)
+                              AutoScrollFloatingHud(
+                                isFabVisible: _autoScrollDriver.isFabVisible,
+                                onTrigger: () {
+                                  setState(
+                                    () => _autoScrollDriver.isFabVisible = true,
+                                  );
+                                  _startAutoScroll();
+                                },
+                                onDismiss: () {
+                                  setState(
+                                    () => _autoScrollDriver.isFabVisible = true,
+                                  );
+                                  _stopAutoScroll();
+                                },
+                              ),
+                          ],
+                        ),
                       ),
-                      MushafBottomBar(
-                        currentPage: _currentPage,
-                        isUiVisible: isUiVisible,
-                        onPageChanged: _goToPage,
-                        onNextPage: _nextPage,
-                        onPrevPage: _prevPage,
-                        onJumpPressed: _openJumpModal,
-                      ),
+                      if (!_isVerticalMode)
+                        MushafBottomBar(
+                          currentPage: _currentPage,
+                          isUiVisible: isUiVisible,
+                          onPageChanged: _goToPage,
+                          onNextPage: _nextPage,
+                          onPrevPage: _prevPage,
+                          onJumpPressed: _openJumpModal,
+                        ),
                     ],
                   ),
                   if (!_isWebViewReady)
@@ -766,12 +1214,62 @@ document.addEventListener('click', function(e) {
       bodyContent = BlocListener<WordPlayingStateCubit, String?>(
         listener: (context, wordKey) {
           if (wordKey == null && _isWebViewReady) {
-            _controller?.evaluateJavascript(source: "clearHighlight();");
+            if (!kIsWeb && Platform.isLinux) {
+              if (_highlightedWordId != null && mounted) {
+                setState(() => _highlightedWordId = null);
+              }
+            } else {
+              _controller?.evaluateJavascript(source: "clearHighlight();");
+            }
           }
         },
         child: bodyContent,
       );
     } catch (_) {}
+
+    final autoScrollCubit =
+        _autoScrollCubit ?? MushafVerticalAutoScrollDriver.maybeReadCubit(context);
+    if (autoScrollCubit != null) {
+      bodyContent = BlocListener<AutoScrollCubit, AutoScrollState>(
+        bloc: autoScrollCubit,
+        listenWhen: (prev, curr) =>
+            prev.isPlaying != curr.isPlaying ||
+            prev.speed != curr.speed ||
+            prev.isActive != curr.isActive,
+        listener: (context, autoScrollState) {
+          final shouldPlay =
+              _isVerticalMode &&
+              autoScrollState.isActive &&
+              autoScrollState.isPlaying;
+          if (!kIsWeb && Platform.isLinux) {
+            if (shouldPlay) {
+              _autoScrollDriver.startContinuousScroll(
+                isMounted: () => mounted && _isVerticalMode,
+                cubit: autoScrollCubit,
+                itemController: _verticalItemScrollController,
+                offsetController: _verticalScrollOffsetController,
+                positionsListener: _verticalItemPositionsListener,
+                totalPages: _pagesData?.length ?? MushafPageHelper.totalPages,
+              );
+            } else {
+              _autoScrollDriver.stopContinuousScroll(
+                itemController: _verticalItemScrollController,
+                offsetController: _verticalScrollOffsetController,
+              );
+            }
+          } else if (_isWebViewReady && _controller != null) {
+            _controller!.evaluateJavascript(
+              source: "setAutoScroll($shouldPlay, ${autoScrollState.speed});",
+            );
+          }
+
+          if (!autoScrollState.isActive && !_autoScrollDriver.isFabVisible) {
+            setState(() => _autoScrollDriver.isFabVisible = true);
+          }
+        },
+        child: bodyContent,
+      );
+    }
 
     return bodyContent;
   }

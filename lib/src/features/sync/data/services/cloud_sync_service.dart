@@ -6,14 +6,38 @@ import "package:al_quran_v3/src/features/collections/domain/entities/note_model.
 import "package:al_quran_v3/src/features/collections/domain/entities/pinned_collection_model.dart";
 import "package:al_quran_v3/src/features/collections/domain/entities/pinned_model.dart";
 import "package:al_quran_v3/src/features/collections/presentation/helpers/collection_ui_helpers.dart";
+import "package:al_quran_v3/src/features/home/presentation/cubit/quick_access_cubit.dart";
 import "package:firebase_core/firebase_core.dart";
 import "package:firebase_database/firebase_database.dart";
 import "package:flutter/foundation.dart";
 import "package:hive_ce_flutter/hive_flutter.dart";
 import "package:injectable/injectable.dart";
 
+enum QuickAccessSyncAction { pushLocal, pullCloud, noop }
+
 @lazySingleton
 class CloudSyncService {
+  @visibleForTesting
+  static QuickAccessSyncAction resolveQuickAccessConflict({
+    required bool hasLocalList,
+    required int localUpdatedAt,
+    required bool hasCloudDoc,
+    required int cloudUpdatedAt,
+  }) {
+    if (hasCloudDoc) {
+      if (hasLocalList && localUpdatedAt > cloudUpdatedAt) {
+        return QuickAccessSyncAction.pushLocal;
+      }
+      if (!hasLocalList || cloudUpdatedAt > localUpdatedAt) {
+        return QuickAccessSyncAction.pullCloud;
+      }
+      return QuickAccessSyncAction.noop;
+    }
+    if (hasLocalList) {
+      return QuickAccessSyncAction.pushLocal;
+    }
+    return QuickAccessSyncAction.noop;
+  }
   FirebaseDatabase? get _database =>
       Firebase.apps.isNotEmpty ? FirebaseDatabase.instance : null;
   final StreamController<void> _syncCompletedController =
@@ -414,21 +438,68 @@ class CloudSyncService {
       docSnap = await docRef.get();
     } catch (_) {}
 
-    final rawLocal = userBox.get("quick_access", defaultValue: null);
+    final rawLocal = userBox.get(
+      QuickAccessCubit.quickAccessHiveKey,
+      defaultValue: null,
+    );
+    final bool hasLocalList = rawLocal is List;
+    final List<dynamic> localList = hasLocalList ? List<dynamic>.from(rawLocal) : const [];
+    final int localUpdatedAt =
+        (userBox.get(QuickAccessCubit.quickAccessUpdatedAtHiveKey) as num?)
+            ?.toInt() ??
+        0;
 
-    if (docSnap != null && docSnap.exists && docSnap.value != null) {
-      final data = docSnap.value;
-      if (data is Map && data["items"] is List) {
-        final cloudItems = data["items"] as List;
-        await userBox.put("quick_access", cloudItems);
+    final bool hasCloudDoc =
+        docSnap != null && docSnap.exists && docSnap.value is Map;
+    int cloudUpdatedAt = 0;
+    List<dynamic> cloudItems = const [];
+    bool cloudHasValidPayload = false;
+
+    if (hasCloudDoc) {
+      final data = Map<String, dynamic>.from(docSnap.value as Map);
+      cloudUpdatedAt = (data["updatedAt"] as num?)?.toInt() ?? 0;
+      if (data["items"] is List) {
+        cloudItems = List<dynamic>.from(data["items"] as List);
+        cloudHasValidPayload = true;
+      } else if (data["isEmpty"] == true || cloudUpdatedAt > 0) {
+        cloudItems = const [];
+        cloudHasValidPayload = true;
       }
-    } else if (rawLocal != null && rawLocal is List && rawLocal.isNotEmpty) {
+    }
+
+    final action = resolveQuickAccessConflict(
+      hasLocalList: hasLocalList,
+      localUpdatedAt: localUpdatedAt,
+      hasCloudDoc: hasCloudDoc && cloudHasValidPayload,
+      cloudUpdatedAt: cloudUpdatedAt,
+    );
+
+    if (action == QuickAccessSyncAction.pushLocal) {
+      final int effectiveTs = localUpdatedAt > 0
+          ? localUpdatedAt
+          : DateTime.now().millisecondsSinceEpoch;
       try {
         await docRef.set({
-          "items": _sanitize(rawLocal),
-          "updatedAt": ServerValue.timestamp,
+          "items": _sanitize(localList),
+          "isEmpty": localList.isEmpty,
+          "updatedAt": effectiveTs,
         });
+        if (localUpdatedAt == 0) {
+          await userBox.put(
+            QuickAccessCubit.quickAccessUpdatedAtHiveKey,
+            effectiveTs,
+          );
+        }
       } catch (_) {}
+    } else if (action == QuickAccessSyncAction.pullCloud) {
+      await userBox.put(
+        QuickAccessCubit.quickAccessHiveKey,
+        _sanitize(cloudItems),
+      );
+      await userBox.put(
+        QuickAccessCubit.quickAccessUpdatedAtHiveKey,
+        cloudUpdatedAt,
+      );
     }
   }
 

@@ -7,6 +7,77 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+#ifdef HAVE_WOFF2DEC
+#include <woff2/decode.h>
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <vector>
+#endif
+
+static void woff2_method_call_cb(FlMethodChannel* channel,
+                                   FlMethodCall* method_call,
+                                   gpointer user_data) {
+  g_autoptr(FlMethodResponse) response = nullptr;
+  const gchar* method = fl_method_call_get_name(method_call);
+
+  if (g_strcmp0(method, "convertWoff2File") == 0) {
+#ifdef HAVE_WOFF2DEC
+    FlValue* args = fl_method_call_get_args(method_call);
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* in_val = fl_value_lookup_string(args, "inputPath");
+      FlValue* out_val = fl_value_lookup_string(args, "outputPath");
+      if (in_val != nullptr && out_val != nullptr &&
+          fl_value_get_type(in_val) == FL_VALUE_TYPE_STRING &&
+          fl_value_get_type(out_val) == FL_VALUE_TYPE_STRING) {
+        const std::string input_path = fl_value_get_string(in_val);
+        const std::string output_path = fl_value_get_string(out_val);
+        std::ifstream ifs(input_path, std::ios::binary | std::ios::ate);
+        if (ifs.is_open()) {
+          const std::streamsize file_size = ifs.tellg();
+          ifs.seekg(0, std::ios::beg);
+          if (file_size > 0) {
+            std::vector<uint8_t> input_bytes(static_cast<size_t>(file_size));
+            if (ifs.read(reinterpret_cast<char*>(input_bytes.data()), file_size)) {
+              std::string ttf_buffer;
+              woff2::WOFF2StringOut out(&ttf_buffer);
+              if (woff2::ConvertWOFF2ToTTF(input_bytes.data(), input_bytes.size(), &out) &&
+                  out.Size() > 0) {
+                const size_t write_len = std::min(out.Size(), ttf_buffer.size());
+                const std::string tmp_path = output_path + ".tmp";
+                std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+                if (ofs.is_open()) {
+                  ofs.write(ttf_buffer.data(), static_cast<std::streamsize>(write_len));
+                  ofs.close();
+                  if (ofs.good() && std::rename(tmp_path.c_str(), output_path.c_str()) == 0) {
+                    response = FL_METHOD_RESPONSE(
+                        fl_method_success_response_new(fl_value_new_bool(TRUE)));
+                  } else {
+                    std::remove(tmp_path.c_str());
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (response == nullptr) {
+      response = FL_METHOD_RESPONSE(
+          fl_method_success_response_new(fl_value_new_bool(FALSE)));
+    }
+#else
+    response = FL_METHOD_RESPONSE(
+        fl_method_success_response_new(fl_value_new_bool(FALSE)));
+#endif
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+
+  fl_method_call_respond(method_call, response, nullptr);
+}
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -58,6 +129,16 @@ static void my_application_activate(GApplication* application) {
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) woff2_codec = fl_standard_method_codec_new();
+  FlMethodChannel* woff2_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "al_quran/woff2",
+      FL_METHOD_CODEC(woff2_codec));
+  fl_method_channel_set_method_call_handler(woff2_channel, woff2_method_call_cb,
+                                            nullptr, nullptr);
+  g_object_set_data_full(G_OBJECT(view), "woff2_channel", woff2_channel,
+                         g_object_unref);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

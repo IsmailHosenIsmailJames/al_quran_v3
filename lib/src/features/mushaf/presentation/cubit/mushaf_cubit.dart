@@ -34,7 +34,9 @@ class MushafCubit extends Cubit<MushafState> {
     required this.getBasePathUseCase,
     this.backgroundDownloadService,
   }) : super(const MushafState()) {
-    _bgSub = backgroundDownloadService?.mushafEvents.listen(_onNativeEvent);
+    _bgSub = backgroundDownloadService
+        ?.mushafEventsFor("uthmani")
+        .listen(_onNativeEvent);
     checkStatus();
   }
 
@@ -306,7 +308,9 @@ class MushafCubit extends Cubit<MushafState> {
     }
 
     try {
-      await bg?.ensureNotificationPermission();
+      if (bg != null) {
+        await bg.ensureNotificationPermission();
+      }
       await downloadUseCase(
         onProgress: (progress, status) {
           if (isClosed) return;

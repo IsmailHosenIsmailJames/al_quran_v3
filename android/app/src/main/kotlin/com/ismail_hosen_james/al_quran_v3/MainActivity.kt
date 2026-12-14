@@ -152,6 +152,10 @@ class MainActivity : AudioServiceActivity() {
                     "startMushafDownload" -> {
                         val intent = Intent(this, QuranDownloadService::class.java).apply {
                             action = QuranDownloadService.ACTION_START_MUSHAF
+                            putExtra(QuranDownloadService.EXTRA_MUSHAF_ID, call.argument<String>("mushafId"))
+                            putExtra(QuranDownloadService.EXTRA_TITLE, call.argument<String>("title"))
+                            putExtra(QuranDownloadService.EXTRA_RESULT_TITLE, call.argument<String>("resultTitle"))
+                            putExtra(QuranDownloadService.EXTRA_RESULT_BODY, call.argument<String>("resultBody"))
                             putExtra(QuranDownloadService.EXTRA_PRIMARY_URL, call.argument<String>("primaryUrl"))
                             putExtra(QuranDownloadService.EXTRA_FALLBACK_URL, call.argument<String>("fallbackUrl"))
                             putExtra(QuranDownloadService.EXTRA_ZIP_FILE_PATH, call.argument<String>("zipFilePath"))
@@ -164,6 +168,7 @@ class MainActivity : AudioServiceActivity() {
                     "cancelMushafDownload" -> {
                         val intent = Intent(this, QuranDownloadService::class.java).apply {
                             action = QuranDownloadService.ACTION_CANCEL_MUSHAF
+                            putExtra(QuranDownloadService.EXTRA_MUSHAF_ID, call.argument<String>("mushafId"))
                         }
                         try {
                             startService(intent)

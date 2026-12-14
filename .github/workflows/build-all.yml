@@ -185,6 +185,7 @@ jobs:
             libx11-dev \
             libsecret-1-dev \
             libmpv-dev \
+            libwoff-dev \
             rpm \
             desktop-file-utils \
             file

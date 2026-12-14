@@ -80,6 +80,36 @@
       direction: rtl;
     }
 
+    body.vertical-mode #quran-page {
+      min-height: auto;
+      justify-content: flex-start;
+      padding: 4px 0 80px;
+    }
+
+    body.vertical-mode .line {
+      padding: 0 min(2.8vw, 24px);
+    }
+
+    .vpage-slot {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 6px 0 4px;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.16);
+    }
+
+    .vpage-footer {
+      text-align: center;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.45;
+      padding: 4px 0 2px;
+      direction: ltr;
+    }
+
     body[data-theme="dark"] #quran-page {
       filter: invert(0.90) hue-rotate(180deg);
     }
@@ -156,17 +186,27 @@
   <div id="quran-page"></div>
 
   <script>
-    // ── State ──
     let quranData = null;
     let surahNames = null;
     let currentPage = 1;
     let highlightedWordEl = null;
     let activeSurahNumber = 1;
     let renderRequestId = 0;
+    let scrollMode = 'vertical';
+    const vRenderedPages = new Map();
+    const vInflightPages = new Set();
+    let vScrollRafPending = false;
+    let vLastScrollY = 0;
+    let vFullDataPromise = null;
+    let autoScrollPlaying = false;
+    let autoScrollSpeed = 1.0;
+    let autoScrollRafId = null;
+    let autoScrollLastTs = 0;
+    let autoScrollAccum = 0;
 
-    // Keep up to 10 loaded page fonts in memory for instant back/forward flips.
+    // Keep up to 16 loaded page fonts in memory for instant vertical/page scrolling.
     const loadedFonts = new Map();
-    const MAX_CACHED_FONTS = 10;
+    const MAX_CACHED_FONTS = 16;
 
     // Gesture & long-press tracking
     let touchStartX = 0;
@@ -233,14 +273,286 @@
       }
     }
 
-    // ── Fast Single-Page Initialization & Rendering APIs ──
-    function initializePageData(pageDataObj, surahNamesJsonObj, pageNum, initialSurahNum) {
+    // ── Fast Single-Page & Vertical Initialization APIs ──
+    function initializePageData(pageDataObj, surahNamesJsonObj, pageNum, initialSurahNum, mode) {
       try {
         surahNames = typeof surahNamesJsonObj === 'string' ? JSON.parse(surahNamesJsonObj) : surahNamesJsonObj;
-        loadSinglePage(pageDataObj, pageNum, initialSurahNum);
+        const parsedPage = typeof pageDataObj === 'string' ? JSON.parse(pageDataObj) : pageDataObj;
+        if (mode === 'vertical' || mode === 'horizontal') {
+          scrollMode = mode;
+        }
+        if (scrollMode === 'vertical') {
+          initVerticalStack(pageNum, parsedPage, initialSurahNum);
+        } else {
+          document.body.classList.remove('vertical-mode');
+          loadSinglePage(parsedPage, pageNum, initialSurahNum);
+        }
       } catch (e) {
         document.getElementById('quran-page').textContent = 'Failed to parse page data: ' + e.message;
       }
+    }
+
+    function setScrollMode(mode, pageNum) {
+      const nextMode = (mode === 'horizontal') ? 'horizontal' : 'vertical';
+      if (scrollMode === nextMode) return;
+      scrollMode = nextMode;
+      setAutoScroll(false, autoScrollSpeed);
+      if (pageNum >= 1 && pageNum <= 604) currentPage = pageNum;
+      if (scrollMode === 'vertical') {
+        initVerticalStack(currentPage, quranData ? quranData[currentPage - 1] : null, null);
+      } else {
+        document.body.classList.remove('vertical-mode');
+        vRenderedPages.clear();
+        window.scrollTo(0, 0);
+        if (quranData && quranData[currentPage - 1]) {
+          loadPage(currentPage);
+        }
+      }
+    }
+
+    function estimateVerticalSlotHeight() {
+      const w = Math.min(window.innerWidth || 380, 900);
+      return Math.max(460, Math.round(w * 1.45));
+    }
+
+    async function ensureFullQuranData() {
+      if (quranData) return quranData;
+      if (vFullDataPromise) return vFullDataPromise;
+      vFullDataPromise = fetch('script/quran_pages.json')
+        .then(r => r.json())
+        .then(data => {
+          if (Array.isArray(data) && data.length > 0) {
+            quranData = data;
+          }
+          return quranData;
+        })
+        .catch(() => null);
+      return vFullDataPromise;
+    }
+
+    async function fetchSinglePageData(pageNum) {
+      if (quranData && quranData[pageNum - 1]) {
+        return {
+          pageData: quranData[pageNum - 1],
+          openingSurah: pageNum > 1 ? findActiveSurahForPage(pageNum) : 1,
+        };
+      }
+      await ensureFullQuranData();
+      if (quranData && quranData[pageNum - 1]) {
+        return {
+          pageData: quranData[pageNum - 1],
+          openingSurah: pageNum > 1 ? findActiveSurahForPage(pageNum) : 1,
+        };
+      }
+      if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
+        try {
+          const res = await window.flutter_inappwebview.callHandler('request_page', pageNum);
+          if (res) {
+            const parsed = typeof res === 'string' ? JSON.parse(res) : res;
+            return parsed;
+          }
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    async function initVerticalStack(targetPage, seedPageObj, seedOpeningSurah) {
+      document.body.classList.add('vertical-mode');
+      const container = document.getElementById('quran-page');
+      vRenderedPages.clear();
+      vInflightPages.clear();
+
+      const estHeight = estimateVerticalSlotHeight();
+      const frag = document.createDocumentFragment();
+      for (let p = 1; p <= 604; p++) {
+        const slot = document.createElement('div');
+        slot.className = 'vpage-slot';
+        slot.id = `vpage-${p}`;
+        slot.dataset.page = String(p);
+        slot.style.minHeight = `${estHeight}px`;
+        frag.appendChild(slot);
+      }
+      container.replaceChildren(frag);
+
+      currentPage = Math.max(1, Math.min(604, targetPage || 1));
+      if (seedPageObj) {
+        await renderVerticalSlot(currentPage, seedPageObj, seedOpeningSurah || 1);
+      }
+      const targetSlot = document.getElementById(`vpage-${currentPage}`);
+      if (targetSlot) {
+        window.scrollTo({ top: targetSlot.offsetTop, behavior: 'auto' });
+      }
+
+      await ensureFullQuranData();
+      if (scrollMode === 'vertical') {
+        syncVerticalWindow(currentPage);
+      }
+    }
+
+    async function renderVerticalSlot(pageNum, pageDataOverride, openingSurahOverride) {
+      if (scrollMode !== 'vertical') return;
+      if (vRenderedPages.has(pageNum) || vInflightPages.has(pageNum)) return;
+      const slot = document.getElementById(`vpage-${pageNum}`);
+      if (!slot) return;
+
+      vInflightPages.add(pageNum);
+      try {
+        let pageData = pageDataOverride;
+        let openingSurah = openingSurahOverride;
+        if (!pageData) {
+          const loaded = await fetchSinglePageData(pageNum);
+          if (!loaded || !loaded.pageData || scrollMode !== 'vertical') return;
+          pageData = loaded.pageData;
+          openingSurah = loaded.openingSurah;
+        }
+        const fontName = await ensurePageFont(pageNum);
+        if (scrollMode !== 'vertical') return;
+
+        const prevMinH = slot.getBoundingClientRect().height || estimateVerticalSlotHeight();
+        const wasAboveViewport = slot.getBoundingClientRect().top < 0;
+
+        activeSurahNumber = openingSurah || 1;
+        const fragment = document.createDocumentFragment();
+        const lines = pageData.lines || [];
+        for (let i = 0; i < lines.length; i++) {
+          fragment.appendChild(renderLine(lines[i], fontName, pageNum));
+        }
+        const footer = document.createElement('div');
+        footer.className = 'vpage-footer';
+        footer.textContent = `${pageNum}`;
+        fragment.appendChild(footer);
+
+        slot.replaceChildren(fragment);
+        slot.style.minHeight = 'auto';
+        const newH = slot.getBoundingClientRect().height;
+        if (wasAboveViewport && Math.abs(newH - prevMinH) > 1) {
+          window.scrollBy(0, newH - prevMinH);
+        }
+        vRenderedPages.set(pageNum, true);
+      } finally {
+        vInflightPages.delete(pageNum);
+      }
+    }
+
+    function evictFarVerticalSlots(centerPage) {
+      for (const p of Array.from(vRenderedPages.keys())) {
+        if (Math.abs(p - centerPage) > 5) {
+          const slot = document.getElementById(`vpage-${p}`);
+          if (slot) {
+            const h = slot.getBoundingClientRect().height;
+            if (h > 100) slot.style.minHeight = `${Math.round(h)}px`;
+            slot.replaceChildren();
+          }
+          vRenderedPages.delete(p);
+        }
+      }
+    }
+
+    function syncVerticalWindow(centerPage) {
+      if (scrollMode !== 'vertical') return;
+      evictFarVerticalSlots(centerPage);
+      const offsets = [0, 1, -1, 2, -2];
+      for (const delta of offsets) {
+        const p = centerPage + delta;
+        if (p >= 1 && p <= 604 && !vRenderedPages.has(p)) {
+          renderVerticalSlot(p);
+        }
+      }
+    }
+
+    function detectVisibleVerticalPage() {
+      const anchor = window.innerHeight * 0.35;
+      let bestPage = currentPage;
+      let bestDist = Infinity;
+      const start = Math.max(1, currentPage - 8);
+      const end = Math.min(604, currentPage + 8);
+      for (let p = start; p <= end; p++) {
+        const slot = document.getElementById(`vpage-${p}`);
+        if (!slot) continue;
+        const rect = slot.getBoundingClientRect();
+        if (rect.top <= anchor && rect.bottom >= anchor) {
+          return p;
+        }
+        const mid = (rect.top + rect.bottom) / 2;
+        const dist = Math.abs(mid - anchor);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPage = p;
+        }
+      }
+      // Binary search across all 604 slots if user scrubbed scrollbar far away
+      if (bestDist > window.innerHeight * 2) {
+        let lo = 1, hi = 604;
+        const targetAbsY = window.scrollY + anchor;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const slot = document.getElementById(`vpage-${mid}`);
+          if (!slot) break;
+          const top = slot.offsetTop;
+          const bottom = top + slot.offsetHeight;
+          if (targetAbsY >= top && targetAbsY <= bottom) return mid;
+          if (targetAbsY < top) { hi = mid - 1; } else { lo = mid + 1; }
+          bestPage = mid;
+        }
+      }
+      return bestPage;
+    }
+
+    async function jumpToVerticalPage(pageNum) {
+      const safe = Math.max(1, Math.min(604, pageNum || 1));
+      if (scrollMode !== 'vertical') {
+        scrollMode = 'vertical';
+        await initVerticalStack(safe, quranData ? quranData[safe - 1] : null, null);
+        return;
+      }
+      currentPage = safe;
+      const slot = document.getElementById(`vpage-${safe}`);
+      await renderVerticalSlot(safe);
+      if (slot) {
+        window.scrollTo({ top: slot.offsetTop, behavior: 'auto' });
+      }
+      syncVerticalWindow(safe);
+    }
+
+    function setAutoScroll(playing, speed) {
+      autoScrollSpeed = typeof speed === 'number' && speed > 0 ? speed : 1.0;
+      const shouldPlay = !!playing && scrollMode === 'vertical';
+      if (shouldPlay === autoScrollPlaying && shouldPlay) return;
+      autoScrollPlaying = shouldPlay;
+      if (autoScrollRafId !== null) {
+        cancelAnimationFrame(autoScrollRafId);
+        autoScrollRafId = null;
+      }
+      autoScrollLastTs = 0;
+      autoScrollAccum = 0;
+      if (autoScrollPlaying) {
+        autoScrollRafId = requestAnimationFrame(stepAutoScroll);
+      }
+    }
+
+    function stepAutoScroll(ts) {
+      if (!autoScrollPlaying || scrollMode !== 'vertical') {
+        autoScrollRafId = null;
+        return;
+      }
+      if (autoScrollLastTs > 0) {
+        const dtSec = Math.min(0.1, (ts - autoScrollLastTs) / 1000.0);
+        autoScrollAccum += 36.0 * autoScrollSpeed * dtSec;
+        if (autoScrollAccum >= 1.0) {
+          const px = Math.floor(autoScrollAccum);
+          autoScrollAccum -= px;
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          if (window.scrollY >= maxScroll - 2) {
+            autoScrollPlaying = false;
+            autoScrollRafId = null;
+            sendChannelMessage({ type: 'auto_scroll_ended' });
+            return;
+          }
+          window.scrollBy(0, px);
+        }
+      }
+      autoScrollLastTs = ts;
+      autoScrollRafId = requestAnimationFrame(stepAutoScroll);
     }
 
     async function loadSinglePage(pageDataObj, pageNum, initialSurahNum) {
@@ -446,6 +758,9 @@
           return;
         }
         const touch = e.touches[0];
+        if (autoScrollPlaying && scrollMode === 'vertical') {
+          sendChannelMessage({ type: 'user_touch_scroll' });
+        }
         touchStartX = touch.clientX;
         touchStartY = touch.clientY;
         touchStartTime = Date.now();
@@ -485,7 +800,10 @@
         const dy = touch.clientY - touchStartY;
         const elapsed = Date.now() - touchStartTime;
 
-        if (elapsed < 600 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (scrollMode !== 'vertical' &&
+            elapsed < 600 &&
+            Math.abs(dx) > 55 &&
+            Math.abs(dx) > Math.abs(dy) * 1.4) {
           // RTL Mushaf navigation: swipe right-to-left (dx < 0) goes next page;
           // swipe left-to-right (dx > 0) goes previous page.
           sendChannelMessage({
@@ -496,6 +814,35 @@
       }, { passive: true });
 
       document.addEventListener('touchcancel', cancelLongPress, { passive: true });
+
+      // Vertical scroll virtualization, page tracking, and FAB reveal/hide
+      window.addEventListener('scroll', function () {
+        if (scrollMode !== 'vertical') return;
+        const y = window.scrollY;
+        const dy = y - vLastScrollY;
+        vLastScrollY = y;
+        if (!autoScrollPlaying && Math.abs(dy) > 10) {
+          sendChannelMessage({ type: 'fab_visibility', visible: dy < 0 });
+        }
+        if (vScrollRafPending) return;
+        vScrollRafPending = true;
+        requestAnimationFrame(function () {
+          vScrollRafPending = false;
+          if (scrollMode !== 'vertical') return;
+          const visible = detectVisibleVerticalPage();
+          syncVerticalWindow(visible);
+          if (visible !== currentPage) {
+            currentPage = visible;
+            sendChannelMessage({ type: 'page_changed', page: visible });
+          }
+        });
+      }, { passive: true });
+
+      window.addEventListener('wheel', function () {
+        if (autoScrollPlaying && scrollMode === 'vertical') {
+          sendChannelMessage({ type: 'user_touch_scroll' });
+        }
+      }, { passive: true });
 
       // Desktop keyboard Left / Right arrow page navigation (RTL)
       document.addEventListener('keydown', function (e) {
@@ -583,6 +930,9 @@
     window.initializePageData = initializePageData;
     window.loadSinglePage = loadSinglePage;
     window.loadPage = loadPage;
+    window.setScrollMode = setScrollMode;
+    window.jumpToVerticalPage = jumpToVerticalPage;
+    window.setAutoScroll = setAutoScroll;
     window.setTheme = setTheme;
     window.setTextScale = setTextScale;
     window.highlightWord = highlightWord;
